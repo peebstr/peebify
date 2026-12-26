@@ -78,6 +78,8 @@ enum Importer {
         track.albumArtist = tags["ALBUMARTIST"] ?? tags["ALBUM_ARTIST"] ?? ""
         track.number = tags["TRACKNUMBER"].flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
         track.disc = tags["DISCNUMBER"].flatMap { Int($0.prefix { $0.isNumber }) } ?? 1
+        track.genres = Track.genres(tags["GENRE"])
+        track.year = Track.year(tags["DATE"] ?? tags["YEAR"])
         track.duration = flac.duration
         track.sampleRate = flac.sampleRate
         track.bitDepth = flac.bitDepth
@@ -94,6 +96,13 @@ enum Importer {
                 track.format = "ALAC"
                 track.bitDepth = [1: 16, 2: 20, 3: 24, 4: 32][format.mFormatFlags] ?? 0
             }
+        }
+        let details = (try? await asset.load(.metadata)) ?? []
+        for name in [AVMetadataIdentifier.id3MetadataContentType, .iTunesMetadataUserGenre] where track.genres == nil {
+            track.genres = Track.genres(try? await AVMetadataItem.metadataItems(from: details, filteredByIdentifier: name).first?.load(.stringValue))
+        }
+        for name in [AVMetadataIdentifier.id3MetadataRecordingTime, .id3MetadataYear, .iTunesMetadataReleaseDate] where track.year == nil {
+            track.year = Track.year(try? await AVMetadataItem.metadataItems(from: details, filteredByIdentifier: name).first?.load(.stringValue))
         }
         var picture: Data?
         for item in (try? await asset.load(.commonMetadata)) ?? [] {

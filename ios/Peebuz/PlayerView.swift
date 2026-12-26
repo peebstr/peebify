@@ -2,7 +2,7 @@ import AVKit
 import SwiftUI
 
 struct MiniPlayer: View {
-    @Environment(Library.self) private var library
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     @Environment(Player.self) private var player
     let open: () -> Void
 
@@ -13,17 +13,21 @@ struct MiniPlayer: View {
                     Cover(id: player.current?.coverID, points: 60).frame(width: 32, height: 32).clipShape(.rect(cornerRadius: 6))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(player.current?.title ?? "").font(.mono(.subheadline, .medium))
-                        Text(player.current.map(library.asPlayed)?.quality ?? "").font(.mono(.caption2)).foregroundStyle(.secondary)
+                        Text(player.current?.artist ?? "").font(.mono(.caption2)).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .contentShape(.rect)
             }
+            .accessibilityIdentifier("mini player")
             .accessibilityHint("Opens the player")
             Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") { player.toggle() }
                 .frame(width: 36, height: 36)
-            Button("Next", systemImage: "forward.fill") { player.next() }.frame(width: 36, height: 36)
+            // Collapsed, there's only room for the title.
+            if placement != .inline {
+                Button("Next", systemImage: "forward.fill") { player.next() }.frame(width: 36, height: 36)
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
@@ -33,6 +37,7 @@ struct MiniPlayer: View {
 
 struct PlayerView: View {
     @Environment(Library.self) private var library
+    @Environment(Router.self) private var router
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var showsQueue = false
@@ -40,14 +45,35 @@ struct PlayerView: View {
     @State private var showsLyrics = false
     @State private var isAdding = false
 
+    private var album: Album? { player.current.flatMap(library.album) }
+
+    private func open(_ value: some Hashable) {
+        dismiss()
+        router.open(value)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Button("Close", systemImage: "chevron.down") { dismiss() }.frame(width: 44, height: 44)
                 Spacer()
-                Text(player.current?.album ?? "").font(.mono(.footnote, .bold)).lineLimit(1)
+                Button { if let album { open(album) } } label: {
+                    Text(player.current?.album ?? "").font(.mono(.footnote, .bold)).lineLimit(1).frame(minHeight: 44).contentShape(.rect)
+                }
+                .allowsHitTesting(album != nil)
+                .accessibilityHint("Opens the album")
                 Spacer()
-                Button("Queue", systemImage: "list.bullet") { showsQueue = true }.frame(width: 44, height: 44)
+                Menu {
+                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                    if let album {
+                        Button("Go to album", systemImage: "square.stack") { open(album) }
+                        Button("Go to artist", systemImage: "person") { open(album.artist) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .labelStyle(.titleAndIcon)
+                .accessibilityLabel("More")
             }
             if showsLyrics {
                 LyricsView().padding(.horizontal, 12).padding(.bottom, 12).transition(.opacity)
@@ -73,6 +99,7 @@ struct PlayerView: View {
         .sheet(isPresented: $showsQueue) {
             QueueView().presentationDetents([.medium, .large]).presentationBackground { Style.sheet }
         }
+        .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: player.current.map { [$0] } ?? []).labelStyle(.automatic) }
     }
 
     private func toggleLyrics() { withAnimation(.easeInOut(duration: 0.25)) { showsLyrics.toggle() } }
@@ -82,17 +109,16 @@ struct PlayerView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(player.current?.title ?? "").font(.mono(.title2, .bold))
-                    Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65))
+                    Button { if let album { open(album.artist) } } label: {
+                        Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65)).contentShape(.rect)
+                    }
+                    .allowsHitTesting(album != nil)
+                    .accessibilityHint("Opens the artist")
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let track = player.current {
                     let isFavorite = library.favorites.contains(track.id)
-                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
-                        .font(.mono(.title2))
-                        .frame(width: 44, height: 44)
-                        .opacity(0.45)
-                        .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: [track]).labelStyle(.automatic) }
                     Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
                         .font(.mono(.title2))
                         .frame(width: 44, height: 44)
@@ -106,19 +132,14 @@ struct PlayerView: View {
             quality.padding(.top, 10)
             transport.padding(.vertical, 14)
             HStack {
-                Button("Shuffle", systemImage: "shuffle") { player.toggleShuffle() }
-                    .opacity(player.isShuffled ? 1 : 0.45)
-                    .accessibilityValue(player.isShuffled ? "On" : "Off")
-                Spacer()
                 Button("Lyrics", systemImage: "quote.bubble") { toggleLyrics() }
+                    .frame(width: 44, height: 44)
                     .opacity(showsLyrics ? 1 : 0.45)
                     .accessibilityValue(showsLyrics ? "On" : "Off")
                 Spacer()
                 RoutePicker().frame(width: 44, height: 44).accessibilityLabel("Audio output")
                 Spacer()
-                Button("Repeat", systemImage: player.repeats == .one ? "repeat.1" : "repeat") { player.cycleRepeat() }
-                    .opacity(player.repeats == .off ? 0.45 : 1)
-                    .accessibilityValue(player.repeats == .off ? "Off" : player.repeats == .one ? "One" : "All")
+                Button("Queue", systemImage: "list.bullet") { showsQueue = true }.frame(width: 44, height: 44)
             }
             .font(.mono(.title3))
         }
@@ -220,9 +241,9 @@ private struct SeekBar: View {
                 }
                 .frame(height: 24)
                 HStack {
-                    Text(Self.clock(fraction * duration))
+                    Text(Track.clock(fraction * duration))
                     Spacer()
-                    Text(Self.clock(duration))
+                    Text(Track.clock(duration))
                 }
                 .font(.mono(.caption))
                 .foregroundStyle(.white.opacity(0.65))
@@ -230,21 +251,16 @@ private struct SeekBar: View {
             .accessibilityElement()
             .accessibilityIdentifier("seek")
             .accessibilityLabel("Position")
-            .accessibilityValue("\(Self.clock(fraction * duration)) of \(Self.clock(duration))")
+            .accessibilityValue("\(Track.clock(fraction * duration)) of \(Track.clock(duration))")
             .accessibilityAdjustableAction { player.seek(to: player.time + ($0 == .increment ? 15 : -15)) }
         }
         .sensoryFeedback(.selection, trigger: drag == nil)
-    }
-
-    static func clock(_ seconds: Double) -> String {
-        Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
     }
 }
 
 private struct QueueView: View {
     enum Page: String, CaseIterable { case queue = "Queue", history = "History" }
 
-    @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @State private var page = Page.queue
 
@@ -253,12 +269,11 @@ private struct QueueView: View {
             Group {
                 switch page {
                 case .queue: queue
-                case .history: history
+                case .history: HistoryList()
                 }
             }
             .buttonStyle(.plain)
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .songList()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -273,29 +288,57 @@ private struct QueueView: View {
         }
     }
 
+    private var modes: some View {
+        HStack(spacing: 12) {
+            mode("Shuffle", "shuffle", isOn: player.isShuffled, value: player.isShuffled ? "On" : "Off") { player.toggleShuffle() }
+            mode("Repeat", player.repeats == .one ? "repeat.1" : "repeat", isOn: player.repeats != .off,
+                 value: player.repeats == .off ? "Off" : player.repeats == .one ? "One" : "All") { player.cycleRepeat() }
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+    }
+
+    private func mode(_ title: String, _ icon: String, isOn: Bool, value: String, change: @escaping () -> Void) -> some View {
+        Button(action: change) {
+            Label(title, systemImage: icon).font(.mono(.subheadline, .bold)).labelStyle(.titleAndIcon)
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .foregroundStyle(isOn ? .black : .white)
+                .background(.white.opacity(isOn ? 1 : 0.1), in: .rect(cornerRadius: 12))
+        }
+        .accessibilityValue(value)
+        .sensoryFeedback(.selection, trigger: value)
+    }
+
     private var queue: some View {
         List {
             if let current = player.current {
-                Section("Playing") { TrackRow(track: current, showsCover: true) }.listRowBackground(Color.clear)
+                Section { TrackRow(track: current).plainRow() } header: { Text("Playing").font(.mono(.footnote, .bold)) }
             }
             let start = player.index + 1
-            Section("Up next") {
+            Section {
                 ForEach(Array(player.queue.enumerated().dropFirst(start)), id: \.offset) { position, track in
-                    Button { player.jump(to: position) } label: { TrackRow(track: track, showsCover: true) }
+                    Button { player.jump(to: position) } label: { TrackRow(track: track) }
                 }
                 .onDelete { player.remove(at: IndexSet($0.map { $0 + start })) }
                 .onMove { player.moveUpcoming(from: $0, to: $1) }
-            }
-            .listRowBackground(Color.clear)
+                .plainRow()
+            } header: { Text("Up next").font(.mono(.footnote, .bold)) }
         }
+        .safeAreaBar(edge: .top) { modes }
     }
+}
+
+/// Songs you've heard, by day.
+struct HistoryList: View {
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
 
     private static func name(of day: Date) -> String {
         if Calendar.current.isDateInToday(day) { return "Today" }
         return Calendar.current.isDateInYesterday(day) ? "Yesterday" : day.formatted(date: .abbreviated, time: .omitted)
     }
 
-    @ViewBuilder private var history: some View {
+    var body: some View {
         if library.history.isEmpty {
             ContentUnavailableView("Nothing played yet", systemImage: "clock", description: Text("Songs show up here once you've heard half of them."))
         } else {
@@ -307,13 +350,15 @@ private struct QueueView: View {
                             Button {
                                 player.playNext([play.track])
                                 player.jump(to: player.index + 1)
-                            } label: { TrackRow(track: play.track, showsCover: true) }
+                            } label: { TrackRow(track: play.track) }
                             .disabled(!library.isPlayable(play.track))
                         }
-                    } header: { Text(Self.name(of: day)) }
+                    } header: { Text(Self.name(of: day)).font(.mono(.footnote, .bold)) }
                 }
-                .listRowBackground(Color.clear)
+                .plainRow()
             }
+            .buttonStyle(.plain)
+            .songList()
         }
     }
 }

@@ -6,21 +6,24 @@ struct PlaylistList: View {
     @State private var name = ""
 
     var body: some View {
-        LazyVStack(spacing: 14) {
+        List {
             Button { name = ""; isNaming = true } label: {
                 row("New playlist") { Image(systemName: "plus").foregroundStyle(.blue) }.foregroundStyle(.blue)
             }
-            NavigationLink { FavoritesView() } label: {
+            .plainRow()
+            NavigationLink(value: Shelf.favorites) {
                 row("Favorites", library.favoriteTracks.count) { Image(systemName: "heart.fill") }
             }
+            .plainRow()
             ForEach(library.playlists.all) { playlist in
                 let entries = library.entries(playlist)
                 NavigationLink(value: playlist.id) {
                     row(playlist.name, entries.count) { Cover(id: entries.first?.track.coverID, points: 60) }
                 }
             }
+            .plainRow()
         }
-        .buttonStyle(.plain)
+        .songList()
         .alert("New playlist", isPresented: $isNaming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -41,25 +44,24 @@ struct PlaylistList: View {
     }
 }
 
-private struct FavoritesView: View {
+struct FavoritesView: View {
     @Environment(Library.self) private var library
-    @AppStorage("onPhoneOnly") private var onPhoneOnly = false
 
     var body: some View {
-        let shown = library.favoriteTracks.filter { !onPhoneOnly || library.localFile($0) != nil }
-        ScrollView {
-            VStack(spacing: 16) {
-                PlayButtons(tracks: shown)
-                LazyVStack(spacing: 14) { TrackRows(tracks: shown, showsCover: true) }
-            }
-            .padding()
+        let shown = library.filtered(library.favoriteTracks)
+        List {
+            if library.filter.isOn { FilterLine().buttonStyle(.plain).plainRow() }
+            PlayButtons(tracks: shown).plainRow()
+            TrackRows(tracks: shown)
         }
+        .songList()
         .overlay {
             if shown.isEmpty {
                 ContentUnavailableView("No favorites here", systemImage: "heart", description: Text("Tap the heart in the player to add a song."))
             }
         }
         .navigationTitle("Favorites")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -78,11 +80,17 @@ struct PlaylistView: View {
             let entries = library.entries(playlist)
             let tracks = entries.map(\.track)
             List {
-                PlayButtons(tracks: tracks).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                PlayButtons(tracks: tracks).plainRow()
                 ForEach(Array(entries.enumerated()), id: \.offset) { position, entry in
-                    Button { player.play(tracks, at: position) } label: { TrackRow(track: entry.track, showsCover: true) }
+                    Button { player.play(tracks, at: position) } label: { TrackRow(track: entry.track) }
                         .disabled(!library.isPlayable(entry.track))
                         .trackMenu(entry.track)
+                        .swipeActions(edge: .trailing) {
+                            // Rows with their own swipe actions lose the built-in delete.
+                            if !playlist.isReadOnly {
+                                Button("Remove", systemImage: "trash", role: .destructive) { change { $0.songs.remove(at: entry.index) } }.tint(.red)
+                            }
+                        }
                 }
                 .onDelete(perform: playlist.isReadOnly ? nil : { rows in
                     change { $0.songs.remove(atOffsets: IndexSet(rows.map { entries[$0].index })) }
@@ -91,11 +99,10 @@ struct PlaylistView: View {
                     let place = target < entries.count ? entries[target].index : playlist.songs.count
                     change { $0.songs.move(fromOffsets: IndexSet(rows.map { entries[$0].index }), toOffset: place) }
                 })
-                .listRowBackground(Color.clear)
+                .plainRow()
             }
-            .listStyle(.plain)
+            .songList()
             .buttonStyle(.plain)
-            .scrollContentBackground(.hidden)
             .environment(\.editMode, $editMode)
             .overlay {
                 if entries.isEmpty {

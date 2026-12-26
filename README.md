@@ -12,13 +12,17 @@ Favorites sync with Navidrome. Songs you play for half their length, or four min
 
 Playlists sync with Navidrome too, and you can change them while the server is off. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them. If the same playlist was changed in both places, you get both versions.
 
-Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in the library menu.
+Home has what you played and added last, and four mixes that fill themselves: most played, recently added, forgotten and never played. They use Navidrome's play counts, so plays from other apps count too. Filters narrow the library by quality, genre, date added, and whether a song is on the phone.
 
-Hold an imported song to correct its title, artist, album or cover, by hand or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title and artist there. The corrections stay in Peebuz, and the file isn't changed. Storage, in the library menu, lists the songs on the phone by size so you can delete some.
+Swipe a song right to queue it, or hold a song or album for more. Tap the artist or album name in the player to open it.
+
+Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings.
+
+Hold an imported song to correct its title, artist, album or cover, by hand or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title and artist there. The corrections stay in Peebuz, and the file isn't changed. Storage, in Settings, lists the songs on the phone by size so you can delete some.
 
 Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
 
-The Soulseek tab searches the [Soulseek](https://www.slsknet.org) network and puts the best quality first. Downloads go into your library. Hold a result to open its folder, or everything that person shares.
+The Soulseek tab searches the [Soulseek](https://www.slsknet.org) network and puts the best quality first, grouped by folder. Downloads go into your library. Tap a folder to open it, or hold it to see everything that person shares.
 
 Results you already own are marked, and so are copies better than yours. After a lossless download, Peebuz looks at the sound and tells you if the file was probably made from an MP3 or a lower sample rate. It's a hint: it can miss fakes, 320 kbps MP3s above all, and it can be wrong.
 

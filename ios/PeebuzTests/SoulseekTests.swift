@@ -183,8 +183,9 @@ final class SoulseekTests: XCTestCase {
         taker.signIn(.init(user: "taker", password: "right"))
         sharer.signIn(.init(user: "sharer", password: "right"))
         try await until("both sign in") { taker.status == .online && sharer.status == .online }
-        taker.download(Find(user: "sharer", path: "Music\\private.flac", size: 1))
-        try await until("they connect back and answer") { taker.downloads.first?.state == .failed("File not shared.") }
+        for name in ["one", "two", "three"] { taker.download(Find(user: "sharer", path: "Music\\\(name).flac", size: 1)) }
+        try await until("they connect back and answer") { taker.downloads.allSatisfy { $0.state == .failed("File not shared.") } }
+        // One connection carries all three.
         XCTAssertEqual(server.callbacks, 1)
     }
 
@@ -204,6 +205,48 @@ final class SoulseekTests: XCTestCase {
         client.disconnect()
         XCTAssertFalse(client.isSearching)
         searching.cancel()
+    }
+
+    func testDownloadsResumeAfterReconnecting() async throws {
+        let server = FakeServer()
+        server.unreachable = ["sharer"]
+        UserDefaults.standard.set("127.0.0.1:\(try await server.start())", forKey: "soulseekServer")
+        let (sharer, taker) = (Soulseek(library: Library()), Soulseek(library: Library()))
+        defer { sharer.disconnect(); taker.disconnect() }
+        taker.signIn(.init(user: "taker", password: "right"))
+        sharer.signIn(.init(user: "sharer", password: "right"))
+        try await until("both sign in") { taker.status == .online && sharer.status == .online }
+        taker.download(Find(user: "sharer", path: "Music\\private.flac", size: 1))
+        taker.reconnect()
+        XCTAssertEqual(taker.downloads.first?.state, .failed("Disconnected"))
+        try await until("it is asked for again") { taker.downloads.first?.state == .failed("File not shared.") }
+        XCTAssertEqual(taker.status, .online)
+    }
+
+    func testInterruptedDownloadsAreKeptForLater() throws {
+        let find = Find(user: "sharer", path: "Music\\a.flac", size: 1)
+        try JSONEncoder().encode([Soulseek.Download(find: find, state: .running)]).write(to: Storage.soulseek)
+        XCTAssertEqual(Soulseek(library: Library()).downloads.first?.state, .failed("Disconnected"))
+    }
+
+    func testASilentServerIsGivenUpOn() async throws {
+        let listener = try NWListener(using: .tcp)
+        var held: [Link] = []
+        listener.newConnectionHandler = { connection in
+            Task { @MainActor in
+                let link = Link(connection)
+                held.append(link)
+                try? await link.open()
+            }
+        }
+        listener.start(queue: .main)
+        defer { listener.cancel() }
+        while (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        UserDefaults.standard.set("127.0.0.1:\(listener.port!.rawValue)", forKey: "soulseekServer")
+        let client = Soulseek(library: Library())
+        defer { client.disconnect() }
+        client.signIn(.init(user: "taker", password: "right"))
+        try await until("a second try", 25) { held.count == 2 }
     }
 
     func testCollectsSearchResults() async throws {

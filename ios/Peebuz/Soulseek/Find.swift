@@ -11,9 +11,12 @@ struct Find: Identifiable, Hashable, Codable {
     var bitDepth = 0
     var hasSlot = false
     var queued = 0
+    /// Bytes a second they usually upload at. Optional so that older saved downloads still load.
+    var speed: Int?
 
     var id: String { user + "\u{1F}" + path }
     var name: String { parts.last ?? path }
+    var title: String { (name as NSString).deletingPathExtension.replacing("_", with: " ") }
     var folder: String { parts.dropLast().last ?? "" }
     var folderPath: String { path.lastIndex(of: "\\").map { String(path[..<$0]) } ?? "" }
     var format: String { (name as NSString).pathExtension.uppercased() }
@@ -55,14 +58,15 @@ struct Find: Identifiable, Hashable, Codable {
         return (isLossless ? bitDepth > 0 : bitRate > 0) && theirs > own
     }
 
-    /// Best quality first, then the larger file, then whoever can send it now.
+    /// Best quality first, then the larger file, then whoever can send it now, then the faster one.
     static func ranked(_ finds: [Find]) -> [Find] {
         func score(_ find: Find) -> (Int, Int, Int, UInt64) {
             find.isLossless ? (1, find.bitDepth, find.sampleRate, find.size) : (0, find.bitRate, find.sampleRate, find.size)
         }
+        func hurry(_ find: Find) -> (Int, Int) { (find.hasSlot ? 1 : 0, find.speed ?? 0) }
         // Scored once each, since popular searches bring 20,000 files.
         return finds.map { (find: $0, score: score($0)) }
-            .sorted { $0.score == $1.score ? $0.find.hasSlot && !$1.find.hasSlot : $0.score > $1.score }
+            .sorted { $0.score == $1.score ? hurry($0.find) > hurry($1.find) : $0.score > $1.score }
             .map(\.find)
     }
 
@@ -126,10 +130,52 @@ struct Find: Identifiable, Hashable, Codable {
             if find.isPlayable { finds.append(find) }
         }
         let hasSlot = try data.bool()
-        _ = try data.u32()
+        let speed = Int(try data.u32())
         let queued = Int(try data.u32())
-        for index in finds.indices { (finds[index].hasSlot, finds[index].queued) = (hasSlot, queued) }
+        for index in finds.indices { (finds[index].hasSlot, finds[index].speed, finds[index].queued) = (hasSlot, speed, queued) }
         return (token, finds)
+    }
+}
+
+/// Files from one person's folder.
+struct FindGroup: Identifiable {
+    let best: Find
+    var finds: [Find]
+    var id: String { Self.key(best) }
+
+    private static func key(_ find: Find) -> String { find.user + "\u{1F}" + find.folderPath }
+
+    /// Keeps the order of the best file in each folder.
+    static func grouped(_ ranked: [Find]) -> [FindGroup] {
+        var places: [String: Int] = [:]
+        var groups: [FindGroup] = []
+        for find in ranked {
+            if let place = places[key(find)] { groups[place].finds.append(find) } else {
+                places[key(find)] = groups.count
+                groups.append(FindGroup(best: find, finds: [find]))
+            }
+        }
+        for index in groups.indices { groups[index].finds.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+        return groups
+    }
+}
+
+/// How fast a download is going, over the last few seconds.
+struct Meter {
+    private static let window = 5.0
+    private var points: [(time: Date, bytes: UInt64)] = []
+
+    mutating func add(_ bytes: UInt64, at time: Date = .now) {
+        // One older point stays, to measure the full window from.
+        while points.count > 1, time.timeIntervalSince(points[1].time) > Self.window { points.removeFirst() }
+        points.append((time, bytes))
+    }
+
+    /// Bytes a second. Falls to zero when nothing arrives any more.
+    func speed(at now: Date = .now) -> Double? {
+        guard let first = points.first, let last = points.last, points.count > 1 else { return nil }
+        guard now.timeIntervalSince(last.time) < Self.window else { return 0 }
+        return Double(last.bytes - first.bytes) / max(now.timeIntervalSince(first.time), 0.25)
     }
 }
 

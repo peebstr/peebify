@@ -34,20 +34,39 @@ struct Server: Codable, Equatable {
     /// Changes whenever the server has rescanned its files. Nil while it is scanning.
     func libraryVersion() async throws -> String? {
         guard let scan = try await call("getScanStatus", timeout: 6).scanStatus, scan.scanning != true, let last = scan.lastScan else { return nil }
-        return "\(url) \(user) \(last) \(scan.count ?? 0)"
+        // Raise the number when tracks save something new, so the library loads again.
+        return "3 \(url) \(user) \(last) \(scan.count ?? 0)"
     }
 
     /// An empty query matches every song.
-    func allTracks() async throws -> [Track] {
+    func allSongs() async throws -> [Reply.Song] {
         let page = 500
-        var tracks: [Track] = []
+        var all: [Reply.Song] = []
         while true {
             let reply = try await call("search3", [
-                "query": "", "songCount": "\(page)", "songOffset": "\(tracks.count)", "albumCount": "0", "artistCount": "0",
+                "query": "", "songCount": "\(page)", "songOffset": "\(all.count)", "albumCount": "0", "artistCount": "0",
             ])
             let songs = reply.searchResult3?.song ?? []
-            tracks += songs.map(\.asTrack)
-            if songs.count < page { return tracks }
+            all += songs
+            if songs.count < page { return all }
+        }
+    }
+
+    /// Songs of the albums played since then, and when the newest of those plays was.
+    func played(since: Date) async throws -> (songs: [Reply.Song], newest: Date?) {
+        let page = 50
+        var songs: [Reply.Song] = []
+        var newest: Date?
+        var offset = 0
+        while true {
+            let albums = try await call("getAlbumList2", ["type": "recent", "size": "\(page)", "offset": "\(offset)"]).albumList2?.album ?? []
+            for album in albums {
+                guard let played = album.played, played >= since else { return (songs, newest) }
+                newest = newest ?? played
+                songs += try await call("getAlbum", ["id": album.id]).album?.song ?? []
+            }
+            if albums.count < page { return (songs, newest) }
+            offset += page
         }
     }
 
@@ -129,9 +148,14 @@ struct Server: Codable, Equatable {
             let starred2: Songs?
             let scanStatus: Scan?
             let lyricsList: LyricsList?
+            let albumList2: Albums?
+            let album: Songs?
             let playlists: Lists?
             let playlist: Playlist?
         }
+        struct Albums: Decodable { let album: [Album]? }
+        struct Album: Decodable { let id: String, played: Date? }
+        struct Genre: Decodable { let name: String }
         struct Lists: Decodable { let playlist: [Playlist]? }
         struct Playlist: Decodable {
             struct Entry: Decodable { let id: String }
@@ -155,8 +179,12 @@ struct Server: Codable, Equatable {
             let id: String
             let title: String
             let artist, displayAlbumArtist, album, albumId, suffix, coverArt: String?
-            let discNumber, track, duration, bitDepth, samplingRate, bitRate: Int?
-            let created: Date?
+            let discNumber, track, year, duration, bitDepth, samplingRate, bitRate: Int?
+            let created, played: Date?
+            let playCount: Int?
+            let genre: String?
+            let genres: [Genre]?
+            var plays: Plays? { playCount.flatMap { $0 > 0 ? Plays(count: $0, last: played) : nil } }
         }
     }
 }
@@ -177,7 +205,8 @@ extension Server.Reply.Song {
             albumArtist: displayAlbumArtist ?? artist ?? "Unknown Artist", albumID: albumId ?? id,
             disc: discNumber ?? 1, number: track ?? 0, duration: Double(duration ?? 0), format: (suffix ?? "").uppercased(),
             bitDepth: bitDepth ?? 0, sampleRate: samplingRate ?? 0, bitRate: bitRate ?? 0,
-            coverID: coverArt, created: created
+            coverID: coverArt, created: created, genres: genres?.map(\.name) ?? Track.genres(genre),
+            year: year.flatMap { $0 > 0 ? $0 : nil }
         )
     }
 }

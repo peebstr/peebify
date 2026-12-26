@@ -18,6 +18,22 @@ struct Track: Codable, Hashable, Identifiable {
     var coverID: String?
     var created: Date?
     var importedPath: String?
+    var genres: [String]?
+    var year: Int?
+
+    /// The year of "2020" or "2020-02-19".
+    static func year(_ text: String?) -> Int? { text.flatMap { Int($0.prefix(4)) }.flatMap { $0 > 0 ? $0 : nil } }
+
+    static func clock(_ seconds: Double) -> String {
+        Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+    }
+
+    var isHiRes: Bool { bitDepth >= 24 || bitDepth > 0 && sampleRate > 48000 }
+
+    /// Splits "Rock; Pop" the way Navidrome does.
+    static func genres(_ text: String?) -> [String]? {
+        text?.split(whereSeparator: ";/,".contains).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
 
     static func isImported(_ id: String) -> Bool { id.hasPrefix("import:") }
 
@@ -79,6 +95,49 @@ struct Played: Codable, Equatable {
     }
 }
 
+enum Order: String, CaseIterable {
+    case title = "Title", artist = "Artist", newest = "Recently added"
+
+    func sorted(_ albums: [Album]) -> [Album] {
+        switch self {
+        case .title: albums
+        case .artist: albums.sorted { $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
+        case .newest: albums.map { ($0, $0.created) }.sorted { $0.1 > $1.1 }.map(\.0)
+        }
+    }
+
+    /// Songs with the letter each part starts with, for the index beside the list. Expects them in album order.
+    func parts(_ tracks: [Track]) -> (tracks: [Track], parts: [Part]) {
+        func name(_ track: Track) -> String { self == .artist ? track.albumArtist : track.title }
+        guard self != .newest else {
+            let sorted = tracks.sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
+            return (sorted, [Part(letter: "", range: sorted.indices)])
+        }
+        let sorted = tracks.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+        return (sorted, Part.split(sorted.map(name)))
+    }
+
+    struct Part: Identifiable, Equatable {
+        let letter: String
+        var range: Range<Int>
+        var id: Int { range.lowerBound }
+
+        static func split(_ names: [String]) -> [Part] {
+            names.enumerated().reduce(into: []) { parts, name in
+                let first = name.element.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).uppercased().first ?? "#"
+                let letter = first.isLetter ? String(first) : "#"
+                if parts.last?.letter == letter {
+                    parts[parts.count - 1].range = parts[parts.count - 1].range.lowerBound..<name.offset + 1
+                } else {
+                    parts.append(Part(letter: letter, range: name.offset..<name.offset + 1))
+                }
+            }
+        }
+    }
+}
+
+struct Genre: Hashable { let name: String, count: Int }
+
 struct Album: Identifiable, Hashable {
     let id: String
     let title: String
@@ -86,10 +145,34 @@ struct Album: Identifiable, Hashable {
     let tracks: [Track]
 
     var coverTrack: Track { tracks[0] }
+
+    static func distinct(_ albums: some Sequence<Album>, limit: Int) -> [Album] {
+        var (seen, found): (Set<String>, [Album]) = ([], [])
+        for album in albums where seen.insert(album.id).inserted {
+            found.append(album)
+            if found.count == limit { break }
+        }
+        return found
+    }
+
     var created: Date { tracks.compactMap(\.created).max() ?? .distantPast }
 
-    var badge: String? {
-        Set(tracks.map(\.badge)).count == 1 ? tracks[0].badge : nil
+    /// The song whose quality most of the album shares.
+    var typical: Track {
+        let counts = Dictionary(grouping: tracks, by: \.badge).mapValues(\.count)
+        return tracks.max { counts[$0.badge]! < counts[$1.badge]! } ?? tracks[0]
+    }
+
+    /// "2020 · 14 songs · 56 min"
+    var details: String {
+        let minutes = Duration.seconds(max(60, tracks.reduce(0) { $0 + $1.duration }))
+            .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        let year = tracks.lazy.compactMap(\.year).first.map(String.init)
+        return [year, "\(tracks.count) \(tracks.count == 1 ? "song" : "songs")", minutes].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var discs: [Range<Int>] {
+        Dictionary(grouping: tracks.indices) { tracks[$0].disc }.values.map { $0.min()!..<$0.max()! + 1 }.sorted { $0.lowerBound < $1.lowerBound }
     }
 
     static func group(_ tracks: [Track]) -> [Album] {

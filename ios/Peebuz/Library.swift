@@ -8,12 +8,19 @@ final class Library {
     private(set) var server = Server.saved()
     private(set) var tracks: [Track] = []
     private(set) var albums: [Album] = []
+    private(set) var genres: [Genre] = []
     private(set) var isSyncing = false
     private(set) var isOnline = false
     private(set) var favorites = UserDefaults.standard.value(Set<String>.self, for: "favorites") ?? [] {
         didSet { UserDefaults.standard.save(favorites, for: "favorites") }
     }
     private(set) var history: [Played] = []
+    var filter = UserDefaults.standard.value(Filter.self, for: "filter") ?? Filter() {
+        didSet { UserDefaults.standard.save(filter, for: "filter") }
+    }
+    private var plays = PlayCounts() {
+        didSet { if plays != oldValue { try? JSONEncoder().encode(plays).write(to: Storage.plays, options: .atomic) } }
+    }
     var message: String?
 
     let downloads = Downloads()
@@ -25,6 +32,8 @@ final class Library {
     private var byID: [String: Track] = [:]
     /// By the imported file's path.
     private var edits: [String: Edit] = [:]
+    private var albumsByID: [String: Album] = [:]
+    @ObservationIgnored private var orders: [Order: [Album]] = [:]
     @ObservationIgnored private var titles: [String: [Track]]?
     @ObservationIgnored private var isSending = false
     @ObservationIgnored private let network = NWPathMonitor()
@@ -43,6 +52,13 @@ final class Library {
         }
         if let data = try? Data(contentsOf: Storage.history), let saved = try? JSONDecoder().decode([Played].self, from: data) {
             history = saved
+        }
+        if let data = try? Data(contentsOf: Storage.plays), let saved = try? JSONDecoder().decode(PlayCounts.self, from: data) {
+            plays = saved
+        } else {
+            var counts = PlayCounts()
+            for play in history where Track.isImported(play.track.id) { counts.add(play.track.id, at: play.start) }
+            plays = counts
         }
         network.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in self?.networkChanged(isUp: path.status == .satisfied) }
@@ -66,6 +82,44 @@ final class Library {
     func isPlayable(_ track: Track) -> Bool { localFile(track) != nil || isOnline }
 
     var favoriteTracks: [Track] { tracks.filter { favorites.contains($0.id) } }
+
+    func filtered(_ tracks: [Track]) -> [Track] {
+        guard filter.isOn else { return tracks }
+        let now = Date.now
+        return tracks.filter { filter.matches(asPlayed($0), isLocal: localFile($0) != nil, now: now) }
+    }
+
+    private func sortedAlbums(by order: Order) -> [Album] {
+        // Read first, so a view that asks is updated when the albums change.
+        let titled = albums
+        if let done = orders[order] { return done }
+        let sorted = order.sorted(titled)
+        orders[order] = sorted
+        return sorted
+    }
+
+    /// Whole albums with at least one song that matches.
+    func filteredAlbums(by order: Order = .title) -> [Album] {
+        let sorted = sortedAlbums(by: order)
+        guard filter.isOn else { return sorted }
+        let ids = Set(filtered(tracks).map(\.albumID))
+        return sorted.filter { ids.contains($0.id) }
+    }
+
+    var newestAlbums: [Album] { sortedAlbums(by: .newest) }
+
+    func album(of track: Track) -> Album? { byID[track.id].flatMap { albumsByID[$0.albumID] } }
+
+    /// The albums you last played something from.
+    func recentAlbums(_ limit: Int = 12) -> [Album] {
+        Album.distinct(history.lazy.compactMap { self.album(of: $0.track) }, limit: limit)
+    }
+
+    func tracks(in mix: Mix) -> [Track] {
+        var counts = plays
+        for play in outbox.plays { counts.add(play.id, at: play.start) }
+        return mix.tracks(from: albums.flatMap(\.tracks), plays: counts.songs)
+    }
 
     func toggleFavorite(_ track: Track) {
         let isOn = favorites.insert(track.id).inserted
@@ -95,7 +149,8 @@ final class Library {
     func played(_ track: Track, since start: Date) {
         let updated = Played.adding(track, at: start, to: history)
         if updated != history { saveHistory(updated) }
-        guard server != nil, !Track.isImported(track.id) else { return }
+        if Track.isImported(track.id) { return plays.add(track.id, at: start) }
+        guard server != nil else { return }
         outbox.plays.append(.init(id: track.id, start: start))
         Task { await send() }
     }
@@ -115,9 +170,19 @@ final class Library {
                     do { try await server.report(play) } catch Server.Failure.missing {}
                     guard server == self.server else { continue }
                     outbox.plays.removeFirst()
+                    plays.add(play.id, at: play.start)
                 }
             } catch { return }
         }
+    }
+
+    /// Plays from other apps. Servers without this keep the counts from the last full load.
+    private func refreshPlays(from server: Server) async {
+        guard let seen = plays.seen, let found = try? await server.played(since: seen), server == self.server, !found.songs.isEmpty else { return }
+        var counts = plays
+        for song in found.songs { counts.songs[song.id] = song.plays }
+        counts.seen = found.newest ?? seen
+        plays = counts
     }
 
     private func saveHistory(_ new: [Played]) {
@@ -131,6 +196,7 @@ final class Library {
         outbox = Outbox()
         favorites = favorites.filter(Track.isImported)
         playlists.forgetServer()
+        plays = PlayCounts(songs: plays.songs.filter { Track.isImported($0.key) })
     }
 
     /// Covers Tailscale going up or down too.
@@ -172,12 +238,17 @@ final class Library {
             guard server == self.server else { return }
             isOnline = true
             if force || remote.isEmpty || version == nil || version != UserDefaults.standard.string(forKey: "libraryVersion") {
-                let fresh = Self.sharingCovers(try await server.allTracks())
+                let songs = try await server.allSongs()
                 guard server == self.server else { return }
-                replaceRemote(with: fresh)
+                replaceRemote(with: Self.sharingCovers(songs.map(\.asTrack)))
+                var counts = PlayCounts(songs: plays.songs.filter { Track.isImported($0.key) })
+                for song in songs { counts.songs[song.id] = song.plays }
+                counts.seen = songs.compactMap(\.played).max() ?? .distantPast
+                plays = counts
                 UserDefaults.standard.set(version, forKey: "libraryVersion")
             }
             await send()
+            await refreshPlays(from: server)
             let starred = try await server.favorites()
             guard server == self.server else { return }
             favorites = outbox.merged(server: starred, local: favorites)
@@ -331,11 +402,17 @@ final class Library {
     private func merge() {
         let edited = imported.map { track in track.importedPath.flatMap { edits[$0] }?.applied(to: track) ?? track }
         let merged = Self.merge(remote: remote, imported: edited)
-        titles = nil
-        copies = merged.copies
-        tracks = merged.tracks
-        albums = Album.group(tracks)
-        byID = Dictionary(tracks.map { ($0.id, $0) }) { first, _ in first }
+        if copies != merged.copies { copies = merged.copies }
+        // Every return to the app ends up here, usually with nothing new.
+        if tracks != merged.tracks {
+            (titles, orders) = (nil, [:])
+            tracks = merged.tracks
+            albums = Album.group(tracks)
+            albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
+            byID = Dictionary(tracks.map { ($0.id, $0) }) { first, _ in first }
+            genres = tracks.reduce(into: [String: Int]()) { counts, track in Set(track.genres ?? []).forEach { counts[$0, default: 0] += 1 } }
+                .map { Genre(name: $0, count: $1) }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }
+        }
         playlists.replace(Dictionary(copies.map { ($1.id, $0) }) { first, _ in first })
     }
 

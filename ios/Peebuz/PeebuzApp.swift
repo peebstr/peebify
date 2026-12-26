@@ -6,6 +6,7 @@ struct PeebuzApp: App {
     @State private var library: Library
     @State private var player: Player
     @State private var soulseek: Soulseek
+    @State private var router = Router()
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -24,6 +25,7 @@ struct PeebuzApp: App {
                 .environment(library)
                 .environment(player)
                 .environment(soulseek)
+                .environment(router)
                 .preferredColorScheme(.dark)
                 .tint(.white)
                 .font(.mono(.body))
@@ -43,15 +45,17 @@ struct PeebuzApp: App {
 struct RootView: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @Environment(Router.self) private var router
     @State private var showsPlayer = false
     @Namespace private var space
 
     var body: some View {
-        @Bindable var library = library
-        TabView {
-            Tab("Library", systemImage: "square.stack") { LibraryView() }
-            Tab("Soulseek", systemImage: "point.3.connected.trianglepath.dotted") { SoulseekView() }
-            Tab("Search", systemImage: "magnifyingglass", role: .search) { SearchView() }
+        @Bindable var router = router
+        TabView(selection: $router.place) {
+            Tab("Home", systemImage: "house", value: .home) { HomeView() }
+            Tab("Library", systemImage: "square.stack", value: .library) { LibraryView() }
+            Tab("Soulseek", systemImage: "point.3.connected.trianglepath.dotted", value: .soulseek) { SoulseekView() }
+            Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory(isEnabled: player.current != nil) {

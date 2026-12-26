@@ -4,18 +4,27 @@ import Network
 /// One TCP connection, to the server or to another user.
 final class Link: @unchecked Sendable {
     struct Closed: LocalizedError { var errorDescription: String? { "The connection closed." } }
+    struct NoMobileData: LocalizedError { var errorDescription: String? { "Mobile data is off for Peebuz in the Settings app." } }
 
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "com.peebuz.link")
 
     init(_ connection: NWConnection) { self.connection = connection }
 
-    convenience init(host: String, port: UInt16) {
+    /// Notices a dead connection within about a minute. The system's own limits take over ten.
+    static var parameters: NWParameters {
         let tcp = NWProtocolTCP.Options()
         tcp.enableKeepalive = true
-        tcp.keepaliveIdle = 60
+        tcp.keepaliveIdle = 30
+        tcp.keepaliveInterval = 10
+        tcp.keepaliveCount = 3
+        tcp.connectionDropTime = 30
         tcp.connectionTimeout = 10
-        self.init(NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? .any, using: NWParameters(tls: nil, tcp: tcp)))
+        return NWParameters(tls: nil, tcp: tcp)
+    }
+
+    convenience init(host: String, port: UInt16) {
+        self.init(NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? .any, using: Self.parameters))
     }
 
     func open(within seconds: Double = 10) async throws {
@@ -30,8 +39,9 @@ final class Link: @unchecked Sendable {
                     waiting.resume()
                 case .failed(let error), .waiting(let error):
                     isDone = true
+                    let isDenied = connection.currentPath?.unsatisfiedReason == .cellularDenied
                     connection.cancel()
-                    waiting.resume(throwing: error)
+                    waiting.resume(throwing: isDenied ? NoMobileData() : error)
                 case .cancelled:
                     isDone = true
                     waiting.resume(throwing: Closed())

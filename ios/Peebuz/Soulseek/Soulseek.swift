@@ -24,8 +24,11 @@ final class Soulseek {
         var received: UInt64 = 0
         var date = Date.now
         var verdict: Inspector.Verdict?
+        var meter = Meter()
         var id: String { find.id }
         var isActive: Bool { if case .waiting = state { true } else { state == .running } }
+
+        private enum CodingKeys: CodingKey { case find, state, received, date, verdict }
     }
 
     struct Upload: Identifiable {
@@ -37,6 +40,9 @@ final class Soulseek {
     private(set) var status = Status.off
     private(set) var account = Keychain.load(Account.self, "soulseek")
     private(set) var finds: [Find] = []
+    private(set) var groups: [FindGroup] = []
+    /// The server turned down the name or password.
+    private(set) var isRejected = false
     private(set) var isSearching = false
     private(set) var downloads = Soulseek.savedDownloads() {
         didSet { if oldValue.map(\.state) != downloads.map(\.state) { saveDownloads() } }
@@ -57,7 +63,16 @@ final class Soulseek {
     @ObservationIgnored private var server: Link?
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private let monitor = NWPathMonitor()
+    /// The interface in use, empty without a connection.
+    @ObservationIgnored private var network: String?
     @ObservationIgnored private var peers: [String: Link] = [:]
+    @ObservationIgnored private var reaching: [String: Task<Link, Error>] = [:]
+    /// Direct connections still being tried, by token.
+    @ObservationIgnored private var dialing: Set<UInt32> = []
+    @ObservationIgnored private var onlineSince = ContinuousClock.now
+    /// Files arriving now, by download.
+    @ObservationIgnored private var transfers: [String: Link] = [:]
     @ObservationIgnored private var addresses = Waiters<String, (host: String, port: UInt16)>()
     @ObservationIgnored private var pierced = Waiters<UInt32, Link>()
     @ObservationIgnored private var answers = Waiters<String, Void>()
@@ -79,12 +94,23 @@ final class Soulseek {
 
     private struct Caller { let user, kind, host: String, port: UInt16, token: UInt32 }
 
-    init(library: Library) { self.library = library }
+    init(library: Library) {
+        self.library = library
+        monitor.pathUpdateHandler = { [weak self] path in
+            // Tailscale's interface stays the same when Wi-Fi changes to mobile data.
+            let name = path.status == .satisfied ? path.availableInterfaces.first { $0.type != .other }?.name ?? "other" : ""
+            Task { @MainActor in self?.networkChanged(to: name) }
+        }
+        monitor.start(queue: .main)
+    }
+
+    deinit { monitor.cancel() }
 
     // MARK: Connection
 
     func signIn(_ new: Account) {
         signOut()
+        isRejected = false
         account = new
         connect()
     }
@@ -103,16 +129,17 @@ final class Soulseek {
         dropConnections()
         running = Task {
             var pause = 2.0
+            var usesSpare = false
             while !Task.isCancelled {
                 status = .connecting
                 do {
-                    try await session(account)
+                    try await session(account, usesSpare: usesSpare)
                 } catch let error as Refused {
                     status = .failed(error.text)
                     break
                 } catch {
-                    if status == .online { pause = 2 }
-                    guard !Task.isCancelled else { break }
+                    guard !Task.isCancelled else { return }
+                    if status == .online { pause = 2 } else { usesSpare.toggle() }
                     status = .failed(error.localizedDescription)
                 }
                 guard !Task.isCancelled else { return }
@@ -120,8 +147,23 @@ final class Soulseek {
                 try? await Task.sleep(for: .seconds(pause))
                 pause = min(pause * 2, 60)
             }
-            if !Task.isCancelled { dropConnections() }
+            guard !Task.isCancelled else { return }
+            dropConnections()
+            running = nil
         }
+    }
+
+    private func networkChanged(to name: String) {
+        let old = network
+        network = name
+        if let old, old != name, !name.isEmpty { reconnect() }
+    }
+
+    /// Connections don't survive a move between Wi-Fi and mobile data.
+    func reconnect() {
+        guard running != nil else { return }
+        status = .off
+        connect()
     }
 
     func disconnect() {
@@ -142,6 +184,9 @@ final class Soulseek {
         listener = nil
         peers.values.forEach { $0.close() }
         peers = [:]
+        reaching = [:]
+        transfers.values.forEach { $0.close() }
+        transfers = [:]
         expected = [:]
         uploads = []
         callers = []
@@ -150,15 +195,25 @@ final class Soulseek {
         pierced.failAll(closed)
         answers.failAll(closed)
         catalogs.failAll(closed)
-        for index in downloads.indices where downloads[index].isActive { downloads[index].state = .failed("Disconnected") }
+        for index in downloads.indices where downloads[index].isActive { downloads[index].state = Self.disconnected }
         updateIdleTimer()
     }
 
-    private func session(_ account: Account) async throws {
-        let address = (UserDefaults.standard.string(forKey: "soulseekServer") ?? "server.slsknet.org:2242").split(separator: ":")
+    /// Asked for again once online.
+    private static let disconnected = Download.State.failed("Disconnected")
+
+    private func session(_ account: Account, usesSpare: Bool) async throws {
+        // The server answers on both ports, and some networks block one.
+        let usual = "server.slsknet.org:\(usesSpare ? 2416 : 2242)"
+        let address = (UserDefaults.standard.string(forKey: "soulseekServer") ?? usual).split(separator: ":")
         let link = Link(host: String(address[0]), port: UInt16(address.last ?? "") ?? 2242)
         server = link
         try await link.open()
+        let limit = Task {
+            try await Task.sleep(for: .seconds(15))
+            link.close()
+        }
+        defer { limit.cancel() }
 
         var login = Packet(1)
         login.add(account.user)
@@ -173,17 +228,22 @@ final class Soulseek {
             var message = try await link.message()
             let code = try message.u32()
             if code == 1 {
-                guard try message.bool() else { throw Refused(text: Self.explain(try message.string())) }
+                isRejected = !(try message.bool())
+                guard !isRejected else { throw Refused(text: Self.explain(try message.string())) }
                 try Keychain.save(account, "soulseek")
-                let port = try await listen()
+                // Without a port of its own, Peebuz still connects out to others.
+                let port = (try? await listen()) ?? 2234
                 var wait = Packet(2)
                 wait.add(UInt32(port))
                 try await link.send(wait.framed)
                 var online = Packet(28)
                 online.add(UInt32(2))
                 try await link.send(online.framed)
+                limit.cancel()
                 status = .online
+                onlineSince = .now
                 if let question { tell(question) }
+                downloads.filter { $0.state == Self.disconnected }.forEach { download($0.find) }
                 await updateShares()
             } else {
                 // One odd message shouldn't end the session.
@@ -235,12 +295,15 @@ final class Soulseek {
         case 41:
             throw Refused(text: "Signed in with this name somewhere else.")
         case 1001:
-            pierced.finish(try message.u32(), .failure(Waiters<UInt32, Link>.TimedOut()))
+            let token = try message.u32()
+            if !dialing.contains(token) { pierced.finish(token, .failure(Unreachable())) }
         default: break
         }
     }
 
     private struct Offline: LocalizedError { var errorDescription: String? { "They're offline." } }
+    private struct Unreachable: LocalizedError { var errorDescription: String? { "Couldn't connect to them" } }
+    private struct Silent: LocalizedError { var errorDescription: String? { "The server didn't answer" } }
 
     private static func host(_ address: UInt32) -> String { [24, 16, 8, 0].map { "\(address >> $0 & 255)" }.joined(separator: ".") }
 
@@ -263,7 +326,7 @@ final class Soulseek {
     }
 
     private func listen(on port: NWEndpoint.Port) async throws -> UInt16 {
-        let listener = try NWListener(using: .tcp, on: port)
+        let listener = try NWListener(using: Link.parameters, on: port)
         self.listener = listener
         listener.newConnectionHandler = { [weak self] connection in
             Task { @MainActor in await self?.greet(Link(connection)) }
@@ -333,7 +396,7 @@ final class Soulseek {
         let (user, kind, token) = (caller.user, caller.kind, caller.token)
         let link = Link(host: caller.host, port: caller.port)
         do {
-            try await link.open(within: 5)
+            try await link.open(within: isBusy(with: user) ? 10 : 5)
             var hello = Packet()
             hello.add(UInt8(0))
             hello.add(token)
@@ -348,42 +411,68 @@ final class Soulseek {
         }
     }
 
+    /// Other clients close a second connection from the same person, so everything shares one.
     private func reach(_ user: String, _ kind: String) async throws -> Link {
-        if kind == "P", let link = peers[user] { return link }
-        var ask = Packet(3)
-        ask.add(user)
-        let address = try await addresses.wait(for: user, seconds: 10) { tell(ask) }
-        let direct = Link(host: address.host, port: address.port)
-        do {
-            try await direct.open(within: 4)
-            var hello = Packet()
-            hello.add(UInt8(1))
-            hello.add(account?.user ?? "")
-            hello.add(kind)
-            hello.add(UInt32(0))
-            try await direct.send(hello.framed)
-            if kind == "P" { adopt(direct, user) }
-            return direct
-        } catch {
-            direct.close()
-            // Their network blocks us, so ask them to connect here instead.
-            let token = nextToken()
-            var call = Packet(18)
-            call.add(token)
-            call.add(user)
-            call.add(kind)
-            // Nicotine+ ignores this for up to 20 seconds after sending search results.
-            let asking = Task { [call] in
-                while !Task.isCancelled {
-                    tell(call)
-                    try? await Task.sleep(for: .seconds(5))
-                }
-            }
-            defer { asking.cancel() }
-            let link = try await pierced.wait(for: token, seconds: 25) {}
-            if kind == "P" { adopt(link, user) }
+        guard kind == "P" else { return try await open(user, kind) }
+        if let link = peers[user] { return link }
+        if let task = reaching[user] { return try await task.value }
+        let task = Task {
+            let link = try await open(user, kind)
+            adopt(link, user)
             return link
         }
+        reaching[user] = task
+        defer { if reaching[user] == task { reaching[user] = nil } }
+        return try await task.value
+    }
+
+    private func open(_ user: String, _ kind: String) async throws -> Link {
+        var ask = Packet(3)
+        ask.add(user)
+        let address: (host: String, port: UInt16)
+        do {
+            address = try await addresses.wait(for: user, seconds: 10) { tell(ask) }
+        } catch is Waiters<String, (host: String, port: UInt16)>.TimedOut {
+            // The server always answers this, so the connection is dead.
+            if ContinuousClock.now - onlineSince > .seconds(30) { reconnect() }
+            throw Silent()
+        }
+        let token = nextToken()
+        var call = Packet(18)
+        call.add(token)
+        call.add(user)
+        call.add(kind)
+        // If their network blocks us, ask them to connect here instead.
+        // Nicotine+ ignores this for up to 20 seconds after sending search results.
+        let asking = Task { [call] in
+            try await Task.sleep(for: .seconds(3))
+            while !Task.isCancelled {
+                tell(call)
+                try await Task.sleep(for: .seconds(5))
+            }
+        }
+        defer { asking.cancel() }
+        do {
+            return try await pierced.wait(for: token, seconds: 25) {
+                dialing.insert(token)
+                Task {
+                    let direct = Link(host: address.host, port: address.port)
+                    var hello = Packet()
+                    hello.add(UInt8(1))
+                    hello.add(account?.user ?? "")
+                    hello.add(kind)
+                    hello.add(UInt32(0))
+                    do {
+                        try await direct.open()
+                        // They may have connected here in the meantime.
+                        guard pierced.isWaiting({ $0 == token }) else { throw Link.Closed() }
+                        try await direct.send(hello.framed)
+                        if !pierced.finish(token, .success(direct)) { direct.close() }
+                    } catch { direct.close() }
+                    dialing.remove(token)
+                }
+            }
+        } catch is Waiters<UInt32, Link>.TimedOut { throw Unreachable() }
     }
 
     private func adopt(_ link: Link, _ user: String) {
@@ -529,7 +618,7 @@ final class Soulseek {
         guard !words.isEmpty, account != nil else { return }
         let mine = nextToken()
         searchToken = mine
-        (finds, found, callers, isSearching) = ([], [], [], true)
+        (finds, groups, found, callers, isSearching) = ([], [], [], [], true)
         var packet = Packet(26)
         packet.add(mine)
         packet.add(words)
@@ -549,7 +638,7 @@ final class Soulseek {
             }
             if found.count != ranked {
                 ranked = found.count
-                finds = await Self.rank(found)
+                (finds, groups) = await Self.rank(found)
             }
         }
         if searchToken == mine { stopSearching() }
@@ -561,7 +650,10 @@ final class Soulseek {
         callers = []
     }
 
-    @concurrent private static func rank(_ finds: [Find]) async -> [Find] { Array(Find.ranked(finds).prefix(2000)) }
+    @concurrent private static func rank(_ finds: [Find]) async -> ([Find], [FindGroup]) {
+        let ranked = Array(Find.ranked(finds).prefix(2000))
+        return (ranked, FindGroup.grouped(ranked))
+    }
 
     // MARK: Downloads
 
@@ -588,7 +680,7 @@ final class Soulseek {
 
     private static func savedDownloads() -> [Download] {
         guard let data = try? Data(contentsOf: Storage.soulseek), var saved = try? JSONDecoder().decode([Download].self, from: data) else { return [] }
-        for index in saved.indices where saved[index].isActive { saved[index].state = .failed("Interrupted") }
+        for index in saved.indices where saved[index].isActive || saved[index].state == .failed("Interrupted") { saved[index].state = disconnected }
         return checked(saved)
     }
 
@@ -640,11 +732,16 @@ final class Soulseek {
         guard var header = try? await Unpacker(link.read(4)), let token = try? header.u32(),
               let id = expected.removeValue(forKey: "\(user)\u{1F}\(token)"),
               let find = downloads.first(where: { $0.id == id && $0.isActive })?.find else { return }
-        update(user, find.path) { $0.state = .running }
+        transfers[id] = link
+        defer { if transfers[id] === link { transfers[id] = nil } }
+        update(user, find.path) { ($0.state, $0.meter) = (.running, Meter()) }
         do {
             try await Self.save(link, to: Self.partial(find), size: find.size) { [weak self] received in
                 guard let self, downloads.contains(where: { $0.id == id }) else { return false }
-                update(user, find.path) { $0.received = received }
+                update(user, find.path) {
+                    $0.received = received
+                    $0.meter.add(received)
+                }
                 return true
             }
             let target = Storage.imports.appending(path: find.safePath)
@@ -664,6 +761,9 @@ final class Soulseek {
             }
             await library.rescan()
             await updateShares()
+        } catch is NWError {
+            // A lost network often ends the file before the server connection.
+            update(user, find.path) { if $0.isActive { $0.state = Self.disconnected } }
         } catch {
             update(user, find.path) { if $0.isActive { $0.state = .failed(error.localizedDescription) } }
         }

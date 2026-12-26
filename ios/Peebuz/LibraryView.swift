@@ -1,115 +1,144 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct LibraryView: View {
     enum Section: String, CaseIterable { case albums = "Albums", artists = "Artists", songs = "Songs", playlists = "Playlists" }
 
     @Environment(Library.self) private var library
+    @Environment(Router.self) private var router
     @AppStorage("section") private var section = Section.albums
-    @AppStorage("newestFirst") private var newestFirst = false
-    @AppStorage("onPhoneOnly") private var onPhoneOnly = false
-    @AppStorage(Lyrics.onlineKey) private var onlineLyrics = true
-    @State private var showsServer = false
-    @State private var showsStorage = false
-    @State private var showsImporter = false
+    @AppStorage("order") private var order = Order.title
+    @State private var showsSettings = false
+    @State private var showsFilter = false
 
     var body: some View {
-        NavigationStack {
+        @Bindable var router = router
+        NavigationStack(path: $router.library) {
             Group {
-                if library.tracks.isEmpty { empty } else { content }
+                if library.tracks.isEmpty { EmptyLibrary() } else { content }
             }
             .navigationTitle("Library")
-            .navigationDestination(for: Album.self) { AlbumView(album: $0) }
-            .navigationDestination(for: UUID.self) { PlaylistView(id: $0) }
-            .navigationDestination(for: String.self) { ArtistView(name: $0) }
+            .navigationBarTitleDisplayMode(.inline)
+            .libraryDestinations()
             .toolbar { toolbar }
-            .refreshable { await library.refresh(force: true) }
-            .sheet(isPresented: $showsServer) { ServerView() }
-            .sheet(isPresented: $showsStorage) { StorageView() }
-            .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { result in
-                switch result {
-                case .success(let urls): Task { await library.importFiles(urls) }
-                case .failure(let error): library.message = error.localizedDescription
-                }
-            }
+            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .sheet(isPresented: $showsFilter) { FilterView() }
         }
     }
 
-    private var albums: [Album] {
-        let shown = onPhoneOnly ? library.albums.filter { $0.tracks.contains { library.localFile($0) != nil } } : library.albums
-        return newestFirst ? shown.sorted { $0.created > $1.created } : shown
-    }
-
     private var content: some View {
-        ScrollView {
-            VStack(spacing: 16) {
+        Group {
+            switch section {
+            case .albums: ScrollView { AlbumGrid(albums: library.filteredAlbums(by: order)).padding() }
+            case .artists: ArtistList(albums: library.filteredAlbums())
+            case .songs: SongList(tracks: library.filtered(library.tracks), order: order)
+            case .playlists: PlaylistList()
+            }
+        }
+        .refreshable { await library.refresh(force: true) }
+        .overlay {
+            if library.filter.isOn, section != .playlists, library.filteredAlbums().isEmpty {
+                ContentUnavailableView("No songs match", systemImage: "line.3.horizontal.decrease")
+            }
+        }
+        .safeAreaBar(edge: .top) {
+            VStack(spacing: 10) {
                 Picker("Show", selection: $section) {
                     ForEach(Section.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
-                if library.server != nil, !library.isOnline, !library.isSyncing {
-                    Label("Server offline. Music on this iPhone still plays.", systemImage: "wifi.slash")
-                        .font(.mono(.footnote)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                switch section {
-                case .albums: AlbumGrid(albums: albums)
-                case .artists: artists
-                case .songs: songs
-                case .playlists: PlaylistList()
-                }
+                OfflineLine()
+                if library.filter.isOn, section != .playlists { FilterLine() }
             }
             .padding(.horizontal)
+            .padding(.bottom, 8)
         }
     }
 
-    private var artists: some View {
-        let groups = Dictionary(grouping: albums, by: \.artist).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
-        return LazyVStack(spacing: 14) {
-            ForEach(groups, id: \.key) { name, albums in
-                NavigationLink(value: name) {
-                    HStack(spacing: 12) {
-                        Cover(id: albums[0].coverTrack.coverID, points: 60).frame(width: 52, height: 52).clipShape(.circle)
-                        VStack(alignment: .leading) {
-                            Text(name).lineLimit(1)
-                            Text("\(albums.count) \(albums.count == 1 ? "album" : "albums")").font(.mono(.footnote)).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .contentShape(.rect)
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if !library.tracks.isEmpty {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                    Picker("Sort by", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } }
+                }
+                .disabled(section == .artists || section == .playlists)
+                Button("Filters", systemImage: "line.3.horizontal.decrease") { showsFilter = true }
+                    .tint(library.filter.isOn ? .blue : .white)
+                    .accessibilityValue(library.filter.summary)
+            }
+        }
+        ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { showsSettings = true } }
+    }
+}
+
+private struct SongList: View {
+    private struct Request: Equatable { let tracks: [Track], order: Order }
+
+    let tracks: [Track]
+    let order: Order
+    @State private var shown: (tracks: [Track], parts: [Order.Part]) = ([], [])
+
+    var body: some View {
+        List {
+            ForEach(shown.parts) { part in
+                Section { TrackRows(tracks: shown.tracks, range: part.range) }.sectionIndexLabel(part.letter)
+            }
+        }
+        .songList()
+        .listSectionIndexVisibility(order != .newest && tracks.count > 30 ? .visible : .hidden)
+        .task(id: Request(tracks: tracks, order: order)) {
+            let sorted = await Self.sort(tracks, by: order)
+            if !Task.isCancelled { shown = sorted }
+        }
+    }
+
+    @concurrent private static func sort(_ tracks: [Track], by order: Order) async -> ([Track], [Order.Part]) { order.parts(tracks) }
+}
+
+private struct ArtistList: View {
+    let albums: [Album]
+
+    var body: some View {
+        let artists = Dictionary(grouping: albums, by: \.artist).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+        List {
+            ForEach(Order.Part.split(artists.map(\.key))) { part in
+                Section {
+                    ForEach(artists[part.range], id: \.key) { ArtistRow(name: $0, albums: $1) }.plainRow()
+                }
+                .sectionIndexLabel(part.letter)
+            }
+        }
+        .songList()
+        .listSectionIndexVisibility(artists.count > 20 ? .visible : .hidden)
+    }
+}
+
+struct ArtistRow: View {
+    let name: String
+    let albums: [Album]
+
+    var body: some View {
+        NavigationLink(value: name) {
+            HStack(spacing: 12) {
+                Cover(id: albums[0].coverTrack.coverID, points: 60).frame(width: 52, height: 52).clipShape(.circle)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).lineLimit(1)
+                    Text("\(albums.count) \(albums.count == 1 ? "album" : "albums")").font(.mono(.footnote)).foregroundStyle(.secondary)
                 }
             }
         }
-        .buttonStyle(.plain)
     }
+}
 
-    private var songs: some View {
-        let shown = albums.flatMap(\.tracks).filter { !onPhoneOnly || library.localFile($0) != nil }
-        return LazyVStack(spacing: 14) { TrackRows(tracks: shown, showsCover: true) }
-    }
+struct FilterLine: View {
+    @Environment(Library.self) private var library
 
-    private var empty: some View {
-        ContentUnavailableView {
-            Label("No music yet", systemImage: "music.note")
-        } description: {
-            Text(library.isSyncing ? "Loading your library…" : "Connect to your server, or add files from this iPhone.")
-        } actions: {
-            Button("Connect to server") { showsServer = true }.buttonStyle(.borderedProminent).tint(.blue)
-            Button("Import files") { showsImporter = true }.tint(.blue)
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(library.filter.summary).foregroundStyle(.secondary).lineLimit(2)
+            Spacer()
+            Button("Clear") { library.filter = Filter() }.foregroundStyle(.blue)
         }
-    }
-
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu("Options", systemImage: "ellipsis") {
-                Toggle("On this iPhone", systemImage: "iphone", isOn: $onPhoneOnly)
-                Toggle("Newest first", systemImage: "clock", isOn: $newestFirst)
-                Toggle("Lyrics from LRCLIB", systemImage: "quote.bubble", isOn: $onlineLyrics)
-                Divider()
-                Button("Import files", systemImage: "square.and.arrow.down") { showsImporter = true }
-                Button("Server", systemImage: "server.rack") { showsServer = true }
-                Button("Storage", systemImage: "internaldrive") { showsStorage = true }
-            }
-        }
+        .font(.mono(.footnote))
     }
 }
 
@@ -117,27 +146,64 @@ struct AlbumGrid: View {
     let albums: [Album]
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 20) {
-            ForEach(albums) { album in
-                NavigationLink(value: album) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Cover(id: album.coverTrack.coverID, points: 200)
-                            .aspectRatio(1, contentMode: .fit)
-                            .clipShape(.rect(cornerRadius: 10))
-                            .padding(.bottom, 6)
-                        Text(album.title).font(.mono(.subheadline, .medium))
-                        HStack(spacing: 6) {
-                            Text(album.artist).foregroundStyle(.secondary)
-                            Spacer(minLength: 0)
-                            if let badge = album.badge { Badge(text: badge) }
-                        }
-                        .font(.mono(.footnote))
-                    }
-                    .lineLimit(1)
-                }
-                .buttonStyle(.plain)
-            }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20) {
+            ForEach(albums) { AlbumCell(album: $0) }
         }
+    }
+}
+
+struct AlbumCell: View {
+    let album: Album
+    var showsQuality = true
+
+    var body: some View {
+        NavigationLink(value: album) {
+            VStack(alignment: .leading, spacing: 2) {
+                Cover(id: album.coverTrack.coverID, points: 200)
+                    .aspectRatio(1, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 10))
+                    .padding(.bottom, 6)
+                Text(album.title).font(.mono(.subheadline, .medium))
+                HStack(spacing: 6) {
+                    Text(album.artist).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if showsQuality, album.typical.isHiRes { Badge(text: album.typical.badge).layoutPriority(1) }
+                }
+                .font(.mono(.footnote))
+                .frame(minHeight: 22)
+            }
+            .lineLimit(1)
+        }
+        .buttonStyle(.plain)
+        .modifier(AlbumMenu(album: album))
+    }
+}
+
+private struct AlbumMenu: ViewModifier {
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
+    @Environment(Router.self) private var router
+    @State private var isAdding = false
+    let album: Album
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                Button("Play", systemImage: "play") { player.play(album.tracks, at: album.tracks.firstIndex(where: library.isPlayable) ?? 0) }
+                Button("Shuffle", systemImage: "shuffle") { player.play(album.tracks, shuffled: true) }
+                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(album.tracks) }
+                Button("Add to queue", systemImage: "text.append") { player.playLast(album.tracks) }
+                Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                Button("Go to artist", systemImage: "person") { router.open(album.artist) }
+                let missing = album.tracks.filter { library.localFile($0) == nil && !library.downloads.isActive($0) }
+                if !missing.isEmpty, let server = library.server, library.isOnline {
+                    Button("Download", systemImage: "arrow.down") { library.downloads.start(missing, from: server) }
+                }
+                if album.tracks.contains(where: { library.downloads.file($0) != nil }) {
+                    Button("Remove downloads", systemImage: "trash", role: .destructive) { library.downloads.remove(album.tracks) }
+                }
+            }
+            .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: album.tracks) }
     }
 }
 
@@ -146,34 +212,74 @@ struct ArtistView: View {
     let name: String
 
     var body: some View {
-        ScrollView { AlbumGrid(albums: library.albums.filter { $0.artist == name }).padding() }
-            .navigationTitle(name)
+        let albums = library.albums.filter { $0.artist == name }
+        ScrollView {
+            VStack(spacing: 20) {
+                PlayButtons(tracks: albums.flatMap(\.tracks))
+                AlbumGrid(albums: albums)
+            }
+            .padding()
+        }
+        .navigationTitle(name)
+    }
+}
+
+struct GenreView: View {
+    @Environment(Library.self) private var library
+    let genre: Genre
+
+    var body: some View {
+        let tracks = library.albums.flatMap(\.tracks).filter { $0.genres?.contains(genre.name) ?? false }
+        List {
+            PlayButtons(tracks: tracks).plainRow()
+            TrackRows(tracks: tracks)
+        }
+        .songList()
+        .navigationTitle(genre.name)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 struct AlbumView: View {
+    @Environment(Library.self) private var library
     @State private var isAdding = false
-    let album: Album
+    let shown: Album
 
     var body: some View {
-        ScrollView {
+        // The library may have changed since this opened.
+        let album = library.album(of: shown.tracks[0]) ?? shown
+        let typical = library.asPlayed(album.typical)
+        let discs = album.discs
+        List {
             VStack(spacing: 16) {
                 Cover(id: album.coverTrack.coverID, points: 300)
                     .frame(width: 240, height: 240)
                     .clipShape(.rect(cornerRadius: 12))
                     .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
-                VStack(spacing: 4) {
+                VStack(spacing: 6) {
                     Text(album.title).font(.mono(.title2, .bold)).multilineTextAlignment(.center)
-                    Text(album.artist).foregroundStyle(.secondary)
-                    if album.badge != nil { Text(album.coverTrack.quality).font(.mono(.footnote)).foregroundStyle(.secondary) }
+                    ArtistButton(name: album.artist)
+                    Text(album.details).font(.mono(.footnote)).foregroundStyle(.secondary)
+                    Text(typical.quality).font(.mono(.footnote, .bold))
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
+                        .padding(.top, 4)
                 }
                 PlayButtons(tracks: album.tracks)
-                LazyVStack(spacing: 14) { TrackRows(tracks: album.tracks, showsCover: false) }.padding(.top, 8)
             }
-            .padding()
+            .frame(maxWidth: .infinity)
+            .plainRow()
+            ForEach(discs, id: \.self) { disc in
+                Section {
+                    TrackRows(tracks: album.tracks, range: disc, usual: .init(artist: album.artist, badge: typical.badge))
+                } header: {
+                    if discs.count > 1 { Text("Disc \(album.tracks[disc.lowerBound].disc)").font(.mono(.footnote, .bold)) }
+                }
+            }
         }
+        .songList()
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { 
+        .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
                 DownloadButton(tracks: album.tracks)
@@ -183,43 +289,116 @@ struct AlbumView: View {
     }
 }
 
+private struct ArtistButton: View {
+    @Environment(Router.self) private var router
+    let name: String
+
+    var body: some View {
+        Button { router.open(name) } label: {
+            HStack(spacing: 4) {
+                Text(name)
+                Image(systemName: "chevron.right").font(.mono(.caption2, .bold))
+            }
+            .foregroundStyle(.secondary)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the artist")
+    }
+}
+
 struct SearchView: View {
     @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
+    @Environment(Router.self) private var router
     @State private var text = ""
 
     var body: some View {
-        let results = library.search(text)
-        let albums = Album.group(results)
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if text.isEmpty, !library.albums.isEmpty {
-                        Button { player.play(library.tracks, shuffled: true) } label: {
-                            Label("Shuffle everything", systemImage: "shuffle").font(.mono(.headline, .bold))
-                                .frame(maxWidth: .infinity).padding(.vertical, 13)
-                                .frosted(.rect(cornerRadius: 16), interactive: true)
-                        }
-                        .buttonStyle(.plain)
-                        Text("Recently added").font(.mono(.title2, .bold))
-                        AlbumGrid(albums: Array(library.albums.sorted { $0.created > $1.created }.prefix(10)))
-                    }
-                    if !results.isEmpty {
-                        AlbumGrid(albums: albums.prefix(4).compactMap { match in library.albums.first { $0.id == match.id } })
-                        LazyVStack(spacing: 14) { TrackRows(tracks: results, showsCover: true) }
-                    }
-                }
-                .padding()
-            }
-            .overlay {
-                if text.isEmpty, library.albums.isEmpty {
-                    ContentUnavailableView("Search your library", systemImage: "magnifyingglass", description: Text("Songs, albums and artists."))
-                } else if results.isEmpty, !text.isEmpty { ContentUnavailableView.search(text: text) }
+        @Bindable var router = router
+        NavigationStack(path: $router.search) {
+            Group {
+                if text.isEmpty { browse } else { SearchResults(text: text) }
             }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Search")
-            .navigationDestination(for: Album.self) { AlbumView(album: $0) }
+            .libraryDestinations()
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, albums, artists")
         }
     }
+
+    private var browse: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if !library.genres.isEmpty {
+                    Text("Genres").font(.mono(.title2, .bold))
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                        ForEach(library.genres, id: \.self) { genre in
+                            NavigationLink(value: genre) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(genre.name).font(.mono(.subheadline, .medium))
+                                    Text("\(genre.count)").font(.mono(.footnote)).foregroundStyle(.secondary)
+                                }
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                                .background(.white.opacity(0.08), in: .rect(cornerRadius: 16))
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else if !library.albums.isEmpty {
+                    Text("Recently added").font(.mono(.title2, .bold))
+                    AlbumGrid(albums: Array(library.newestAlbums.prefix(10)))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+        .overlay {
+            if library.albums.isEmpty {
+                ContentUnavailableView("Search your library", systemImage: "magnifyingglass", description: Text("Songs, albums and artists."))
+            }
+        }
+    }
+}
+
+private struct SearchResults: View {
+    @Environment(Library.self) private var library
+    let text: String
+
+    var body: some View {
+        let words = text.split(separator: " ")
+        let results = library.search(text)
+        let albums = library.albums.filter { album in words.allSatisfy { "\(album.title) \(album.artist)".localizedStandardContains($0) } }
+        let artists = Dictionary(grouping: albums.filter { album in words.allSatisfy { album.artist.localizedStandardContains($0) } }, by: \.artist)
+            .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+        List {
+            if !artists.isEmpty {
+                Section { ForEach(artists.prefix(3), id: \.key) { ArtistRow(name: $0, albums: $1) }.plainRow() } header: { header("Artists") }
+            }
+            if !albums.isEmpty {
+                Section {
+                    ForEach(albums.prefix(5)) { album in
+                        NavigationLink(value: album) {
+                            HStack(spacing: 12) {
+                                Cover(id: album.coverTrack.coverID, points: 60).frame(width: 52, height: 52).clipShape(.rect(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(album.title)
+                                    Text(album.artist).font(.mono(.footnote)).foregroundStyle(.secondary)
+                                }
+                                .lineLimit(1)
+                            }
+                        }
+                        .modifier(AlbumMenu(album: album))
+                    }
+                    .plainRow()
+                } header: { header("Albums") }
+            }
+            if !results.isEmpty { Section { TrackRows(tracks: results) } header: { header("Songs") } }
+        }
+        .songList()
+        .overlay { if results.isEmpty { ContentUnavailableView.search(text: text) } }
+    }
+
+    private func header(_ title: String) -> some View { Text(title).font(.mono(.footnote, .bold)) }
 }

@@ -167,6 +167,48 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(history.map(\.track.id), ["1", "2", "1"])
     }
 
+    private func song(_ id: String, _ title: String, artist: String = "A", disc: Int = 1, number: Int = 0, bits: Int = 16, year: Int? = nil) -> Track {
+        Track(id: id, title: title, artist: artist, album: "Album", albumArtist: artist, albumID: "x", disc: disc, number: number, duration: 90,
+              format: "FLAC", bitDepth: bits, sampleRate: 44100, created: Date(timeIntervalSince1970: Double(id.count)), year: year)
+    }
+
+    func testSongListsAreIndexedByLetter() {
+        let songs = [song("1", "beta"), song("22", "Älpha"), song("333", "99 Ways"), song("4444", "alpha 2")]
+        let titles = Order.title.parts(songs)
+        XCTAssertEqual(titles.parts.map(\.letter), ["#", "A", "B"])
+        XCTAssertEqual(titles.parts.map(\.range), [0..<1, 1..<3, 3..<4])
+        XCTAssertEqual(titles.tracks.last?.title, "beta")
+        XCTAssertEqual(Order.newest.parts(songs).tracks.map(\.id), ["4444", "333", "22", "1"])
+        XCTAssertEqual(Order.title.parts([]).parts, [])
+    }
+
+    func testAlbumDetails() throws {
+        let songs = [song("a", "1", disc: 2, number: 1, bits: 24), song("b", "2", disc: 1, number: 2, year: 2020), song("c", "3", disc: 1, number: 1)]
+        let album = try XCTUnwrap(Album.group(songs).first)
+        XCTAssertEqual(album.discs, [0..<2, 2..<3])
+        let other = Album(id: "y", title: "", artist: "", tracks: songs)
+        XCTAssertEqual(Album.distinct([album, album, other, album].lazy.map { $0 }, limit: 5).map(\.id), ["x", "y"])
+        XCTAssertEqual(Album.distinct([album, other], limit: 1).map(\.id), ["x"])
+        XCTAssertEqual(album.typical.badge, "16/44.1")
+        XCTAssertTrue(album.details.hasPrefix("2020 · 3 songs · "), album.details)
+        XCTAssertEqual(["2020-02-19", "1999", "", "0000", "May"].map(Track.year), [2020, 1999, nil, nil, nil])
+    }
+
+    func testSoulseekResultsAreGroupedByFolder() {
+        let ranked = [("one", "m\\X\\2.flac"), ("two", "m\\X\\1.flac"), ("one", "m\\X\\1.flac"), ("one", "m\\Y\\1.flac")].map { Find(user: $0, path: $1, size: 1) }
+        let groups = FindGroup.grouped(ranked)
+        XCTAssertEqual(groups.map(\.best), [ranked[0], ranked[1], ranked[3]])
+        XCTAssertEqual(groups[0].finds.map(\.title), ["1", "2"])
+        XCTAssertEqual(Set(groups.map(\.id)).count, 3)
+    }
+
+    func testBigLibrariesSortQuickly() {
+        let songs = (0..<10_000).map { song("\($0)", "Song \($0 * 7919 % 10_000)", artist: "Artist \($0 % 500)") }
+        let start = ContinuousClock.now
+        XCTAssertEqual(Order.title.parts(songs).tracks.count, 10_000)
+        print("SORTED 10000 IN", ContinuousClock.now - start)
+    }
+
     @MainActor func testSeekingNeverShowsTheOldPosition() async throws {
         let name = "seek-\(UUID().uuidString).caf"
         let file = Storage.imports.appending(path: name)
@@ -217,6 +259,29 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(Find.ranked(reply.finds)[0].quality, "FLAC 24/96")
         XCTAssertEqual(reply.finds[0].quality, "MP3 320")
         XCTAssertTrue(reply.finds[0].hasSlot)
+        XCTAssertEqual(reply.finds[0].speed, 1000)
+
+        let same = [("slow", true, 10), ("fast", true, 900), ("busy", false, 5000)].map {
+            Find(user: $0.0, path: "1.flac", size: 1, bitDepth: 16, hasSlot: $0.1, speed: $0.2)
+        }
+        XCTAssertEqual(Find.ranked(same).map(\.user), ["fast", "slow", "busy"])
+    }
+
+    func testDownloadSpeed() throws {
+        let start = Date.now
+        func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+        var meter = Meter()
+        XCTAssertNil(meter.speed(at: start))
+        // An earlier try left 1 MB, which must not count.
+        for second in 0...20 { meter.add(1_000_000 + UInt64(second) * 1000, at: at(Double(second))) }
+        XCTAssertEqual(try XCTUnwrap(meter.speed(at: at(20))), 1000, accuracy: 1)
+        for second in 21...30 { meter.add(1_020_000 + UInt64(second - 20) * 5000, at: at(Double(second))) }
+        XCTAssertEqual(try XCTUnwrap(meter.speed(at: at(30))), 5000, accuracy: 1)
+        XCTAssertEqual(meter.speed(at: at(36)), 0)
+
+        // Saved by a version that didn't know about speed.
+        let old = #"{"find":{"user":"u","path":"a\\b.flac","size":1,"bitRate":0,"duration":0,"sampleRate":0,"bitDepth":0,"hasSlot":true,"queued":0},"state":{"done":{}},"received":1,"date":0}"#
+        XCTAssertEqual(try JSONDecoder().decode(Soulseek.Download.self, from: Data(old.utf8)).state, .done)
     }
 
     func testDamagedSoulseekMessagesNeverCrash() throws {
@@ -359,5 +424,53 @@ final class PeebuzTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         XCTAssertFalse(reopened.tracks.contains { $0.id == raw.id })
         XCTAssertFalse(reopened.isEdited(edited))
+    }
+
+    func testFilters() {
+        func track(_ bits: Int, _ rate: Int, _ genres: [String]? = nil, days: Double? = nil) -> Track {
+            Track(id: "t", title: "", artist: "", album: "", albumArtist: "", albumID: "", format: "", bitDepth: bits, sampleRate: rate,
+                  created: days.map { Date.now.addingTimeInterval(-$0 * 86400) }, genres: genres)
+        }
+        let cd = track(16, 44100, ["Jazz", "Pop"], days: 3), hiRes = track(24, 48000, days: 20), high = track(16, 96000), mp3 = track(0, 44100)
+        func matching(_ change: (inout Filter) -> Void, isLocal: Bool = true) -> [Bool] {
+            var filter = Filter()
+            change(&filter)
+            return [cd, hiRes, high, mp3].map { filter.matches($0, isLocal: isLocal) }
+        }
+        XCTAssertEqual(matching { _ in }, [true, true, true, true])
+        XCTAssertEqual(matching { $0.quality = .lossless }, [true, true, true, false])
+        XCTAssertEqual(matching { $0.quality = .hiRes }, [false, true, true, false])
+        XCTAssertEqual(matching { $0.quality = .lossy }, [false, false, false, true])
+        XCTAssertEqual(matching { $0.genres = ["Pop", "Rock"] }, [true, false, false, false])
+        XCTAssertEqual(matching { $0.added = .week }, [true, false, false, false])
+        XCTAssertEqual(matching { $0.added = .month }, [true, true, false, false])
+        XCTAssertEqual(matching({ $0.place = .server }, isLocal: false), [true, true, true, true])
+        XCTAssertEqual(matching({ $0.place = .phone }, isLocal: false), [false, false, false, false])
+        XCTAssertEqual(matching { $0.quality = .hiRes; $0.genres = ["Jazz"] }, [false, false, false, false])
+        XCTAssertEqual(Track.genres("Rock; Pop/R&B, "), ["Rock", "Pop", "R&B"])
+    }
+
+    func testMixes() {
+        let now = Date.now
+        func ago(_ days: Double) -> Date { now.addingTimeInterval(-days * 86400) }
+        let tracks = ["old", "new", "loved", "dusty"].enumerated().map { index, id in
+            Track(id: id, title: id, artist: "", album: "", albumArtist: "", albumID: "", format: "", created: ago(Double(10 - index)))
+        }
+        var plays = PlayCounts()
+        for day in [1, 5, 100, 200] { plays.add("loved", at: ago(Double(day))) }
+        for day in [300, 100, 200] { plays.add("dusty", at: ago(Double(day))) }
+        XCTAssertEqual(plays.songs["dusty"], Plays(count: 3, last: ago(100)))
+        func ids(_ mix: Mix) -> [String] { mix.tracks(from: tracks, plays: plays.songs, now: now).map(\.id) }
+        XCTAssertEqual(ids(.mostPlayed), ["loved", "dusty"])
+        XCTAssertEqual(ids(.recentlyAdded), ["dusty", "loved", "new", "old"])
+        XCTAssertEqual(ids(.forgotten), ["dusty"])
+        XCTAssertEqual(ids(.neverPlayed), ["new", "old"])
+    }
+
+    func testDecodesPlaysAndGenres() throws {
+        let json = #"{"id": "1", "title": "S", "playCount": 2, "played": "2026-12-26T23:26:25.558+05:30", "genres": [{"name": "Jazz"}]}"#
+        let song = try JSONDecoder.subsonic.decode(Server.Reply.Song.self, from: Data(json.utf8))
+        XCTAssertEqual(song.plays, Plays(count: 2, last: try Date("2026-12-26T17:56:25Z", strategy: .iso8601)))
+        XCTAssertEqual(song.asTrack.genres, ["Jazz"])
     }
 }

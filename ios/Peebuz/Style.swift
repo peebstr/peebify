@@ -9,9 +9,9 @@ extension Font {
         case .title: 25
         case .title2: 19
         case .title3: 16
-        case .subheadline: 13
-        case .footnote: 12
-        case .caption, .caption2: 11
+        case .subheadline: 14
+        case .footnote: 13
+        case .caption, .caption2: 12
         default: 15
         }
         return .custom(face.rawValue, size: size, relativeTo: style)
@@ -22,6 +22,13 @@ extension View {
     func frosted(_ shape: some Shape, interactive: Bool = false) -> some View {
         glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
     }
+}
+
+extension View {
+    /// A list on the black background, with rows that look like the rest of the app.
+    func songList() -> some View { listStyle(.plain).scrollContentBackground(.hidden).listSectionSpacing(0).environment(\.defaultMinListHeaderHeight, 0) }
+
+    func plainRow() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.init(top: 7, leading: 16, bottom: 7, trailing: 16)) }
 }
 
 enum Style {

@@ -19,8 +19,9 @@ struct SoulseekView: View {
     @State private var text = ""
     @State private var hasSearched = false
     @State private var shown = Self.batch
-    private static let batch = 150
+    private static let batch = 40
     @State private var showsSettings = false
+    @State private var showsSignIn = false
     @State private var showsMessages = false
 
     var body: some View {
@@ -35,10 +36,11 @@ struct SoulseekView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Messages", systemImage: soulseek.unread > 0 ? "envelope.badge" : "envelope") { showsMessages = true }
-                    Button("Soulseek settings", systemImage: "gearshape") { showsSettings = true }
+                    Button("Settings", systemImage: "gearshape") { showsSettings = true }
                 }
             }
-            .sheet(isPresented: $showsSettings) { SoulseekSettings() }
+            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .sheet(isPresented: $showsSignIn) { Sheet { SoulseekSettings() } }
             .sheet(isPresented: $showsMessages) { SoulseekMessages() }
         }
         .environment(\.places, $path)
@@ -50,7 +52,7 @@ struct SoulseekView: View {
         } description: {
             Text("Search other people's music and share your own.")
         } actions: {
-            Button("Sign in") { showsSettings = true }.buttonStyle(.borderedProminent).tint(.blue)
+            Button("Sign in") { showsSignIn = true }.buttonStyle(.borderedProminent).tint(.blue)
         }
     }
 
@@ -62,7 +64,16 @@ struct SoulseekView: View {
                 }
                 .pickerStyle(.segmented)
                 if let problem {
-                    Label(problem, systemImage: "wifi.slash").font(.mono(.footnote)).foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(problem, systemImage: "wifi.slash").foregroundStyle(.secondary)
+                        Spacer()
+                        if soulseek.account == nil || soulseek.isRejected {
+                            Button("Sign in") { showsSignIn = true }.foregroundStyle(.blue)
+                        } else if soulseek.status != .connecting {
+                            Button("Reconnect") { soulseek.connect() }.foregroundStyle(.blue)
+                        }
+                    }
+                    .font(.mono(.footnote))
                 }
                 switch page {
                 case .search: results
@@ -94,8 +105,8 @@ struct SoulseekView: View {
                 Text("Nothing found. Soulseek's server ignores searches for some artists without saying so.")
                     .font(.mono(.footnote)).foregroundStyle(.secondary)
             }
-            ForEach(soulseek.finds.prefix(shown)) { FindRow(find: $0) }
-            if soulseek.finds.count > shown {
+            ForEach(soulseek.groups.prefix(shown)) { GroupCard(group: $0) }
+            if soulseek.groups.count > shown {
                 ProgressView().frame(maxWidth: .infinity).id(shown).onAppear { shown += Self.batch }
             }
         }
@@ -211,33 +222,110 @@ private struct FolderView: View {
     }
 }
 
+/// The matching files of one folder.
+private struct GroupCard: View {
+    @Environment(\.places) @Binding private var places
+    @State private var showsAll = false
+    let group: FindGroup
+    private static let few = 4
+
+    var body: some View {
+        let best = group.best
+        VStack(alignment: .leading, spacing: 12) {
+            Button { places.append(.folder(user: best.user, path: best.folderPath)) } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(best.folder.isEmpty ? best.user : best.folder).font(.mono(.headline, .bold)).lineLimit(2).multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").font(.mono(.footnote, .bold)).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 8) {
+                        Badge(text: best.quality)
+                        if best.isVinyl { Badge(text: "Vinyl") }
+                        Availability(find: best)
+                    }
+                    Text(best.user).font(.mono(.footnote)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the folder")
+            .contextMenu {
+                Button("Open this folder", systemImage: "folder") { places.append(.folder(user: best.user, path: best.folderPath)) }
+                Button("All files from \(best.user)", systemImage: "person") { places.append(.everything(user: best.user)) }
+            }
+            Divider()
+            ForEach(showsAll ? group.finds[...] : group.finds.prefix(Self.few)) { FindRow(find: $0, usual: best.quality) }
+            if !showsAll, group.finds.count > Self.few {
+                Button("Show all \(group.finds.count)") { withAnimation { showsAll = true } }
+                    .buttonStyle(.plain).font(.mono(.footnote, .bold)).foregroundStyle(.blue).frame(minHeight: 30)
+            }
+        }
+        .padding(14)
+        .background(.white.opacity(0.07), in: .rect(cornerRadius: 18))
+    }
+}
+
+/// Whether they can send it now, and how fast they usually are.
+private struct Availability: View {
+    let find: Find
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(find.hasSlot ? .green : .orange).frame(width: 7, height: 7)
+            Text(find.hasSlot ? "Ready" : find.queued > 0 ? "\(find.queued) waiting" : "Busy")
+            if let speed = find.speed, speed > 0 { Text(FindRow.perSecond(speed)).foregroundStyle(.secondary) }
+        }
+        .font(.mono(.footnote)).lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Matching against the library is slow, so it's kept apart from rows that change while downloading.
+private struct OwnedLabel: View {
+    @Environment(Library.self) private var library
+    let find: Find
+
+    var body: some View {
+        if let owned = library.owned(find) {
+            let isBetter = find.isBetter(than: owned)
+            Label(isBetter ? "You have \(owned.badge)" : "In your library", systemImage: "square.stack")
+                .font(.mono(.caption2)).foregroundStyle(isBetter ? .green : .secondary)
+        }
+    }
+}
+
 private struct FindRow: View {
     @Environment(Soulseek.self) private var soulseek
-    @Environment(Library.self) private var library
     @Environment(\.places) @Binding private var places
     let find: Find
+    /// The quality shown above the row, which needn't be repeated.
+    var usual: String?
     var isInDownloads = false
 
     private var download: Soulseek.Download? { soulseek.downloads.first { $0.id == find.id } }
 
     var body: some View {
+        let download = download
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(find.name).lineLimit(2)
-                Text(find.folder).font(.mono(.footnote)).foregroundStyle(.secondary).lineLimit(1)
-                HStack(spacing: 6) {
-                    Badge(text: find.quality)
-                    if find.isVinyl { Badge(text: "Vinyl") }
-                    Text(find.size.formatted(.byteCount(style: .file)))
-                    Text(note).foregroundStyle(isFailed ? .red : .secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(find.title).lineLimit(2)
+                if isInDownloads { Text(find.folder).font(.mono(.footnote)).foregroundStyle(.secondary).lineLimit(1) }
+                HStack(spacing: 8) {
+                    if find.quality != usual { Badge(text: find.quality) }
+                    Text(size)
                 }
-                .font(.mono(.caption2)).foregroundStyle(.secondary).lineLimit(1)
+                .font(.mono(.footnote)).foregroundStyle(.secondary).lineLimit(1)
+                if let download, download.state == .running {
+                    TimelineView(.periodic(from: .now, by: 1)) { Text(progress(download, at: $0.date)).font(.mono(.footnote)) }
+                } else if let note = note(download) {
+                    Text(note).font(.mono(.footnote)).foregroundStyle(isFailed ? .red : .secondary).lineLimit(2)
+                }
                 if let verdict = download?.verdict {
                     Label(verdict.text, systemImage: verdict.isSuspect ? "exclamationmark.triangle" : "waveform")
                         .font(.mono(.caption2)).foregroundStyle(verdict.isSuspect ? .orange : .secondary)
-                } else if download == nil, let owned = library.owned(find) {
-                    Label(find.isBetter(than: owned) ? "You have \(owned.badge)" : "In your library", systemImage: "square.stack")
-                        .font(.mono(.caption2)).foregroundStyle(find.isBetter(than: owned) ? .green : .secondary)
+                } else if download == nil {
+                    OwnedLabel(find: find)
                 }
             }
             Spacer(minLength: 0)
@@ -254,16 +342,29 @@ private struct FindRow: View {
         }
     }
 
+    private var size: String {
+        find.size.formatted(.byteCount(style: .file)) + (find.duration > 0 ? " · " + Track.clock(Double(find.duration)) : "")
+    }
+
     private var isFailed: Bool { if case .failed = download?.state { true } else { false } }
 
-    private var note: String {
+    private func note(_ download: Soulseek.Download?) -> String? {
         switch download?.state {
-        case nil: find.hasSlot ? "Ready" : find.queued > 0 ? "\(find.queued) waiting" : ""
+        case nil: nil
         case .waiting(let place): place.map { "Number \($0) in line" } ?? "Asking…"
         case .running: "Downloading"
         case .done: "In your library"
         case .failed(let reason): reason
         }
+    }
+
+    static func perSecond(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file)) + "/s" }
+
+    private func progress(_ download: Soulseek.Download, at now: Date) -> String {
+        guard let speed = download.meter.speed(at: now) else { return "Starting…" }
+        guard speed >= 1 else { return "Stalled" }
+        let left = Duration.seconds((Double(find.size) - Double(download.received)) / speed)
+        return Self.perSecond(Int(speed)) + " · " + left.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)) + " left"
     }
 
     @ViewBuilder private var button: some View {
@@ -279,60 +380,60 @@ private struct FindRow: View {
     }
 }
 
-private struct SoulseekSettings: View {
+struct SoulseekSettings: View {
     @Environment(Soulseek.self) private var soulseek
-    @Environment(\.dismiss) private var dismiss
     @State private var user = ""
     @State private var password = ""
 
     var body: some View {
         @Bindable var soulseek = soulseek
-        NavigationStack {
-            Form {
-                Section {
-                    if soulseek.status == .online {
-                        LabeledContent("Signed in as", value: soulseek.account?.user ?? "")
-                    } else {
-                        TextField("Username", text: $user).textContentType(.username)
-                        SecureField("Password", text: $password).textContentType(.password)
-                        Button(soulseek.status == .connecting ? "Connecting…" : "Sign in") {
-                            soulseek.signIn(.init(user: user.trimmingCharacters(in: .whitespaces), password: password))
-                        }
-                        .disabled(user.isEmpty || password.isEmpty || soulseek.status == .connecting)
-                        .tint(.blue)
+        let isConnecting = soulseek.status == .connecting
+        Form {
+            Section {
+                if let account = soulseek.account, !soulseek.isRejected {
+                    LabeledContent(soulseek.status == .online ? "Signed in as" : "Account", value: account.user)
+                    if soulseek.status != .online {
+                        Button(isConnecting ? "Connecting…" : "Reconnect") { soulseek.connect() }.disabled(isConnecting).tint(.blue)
                     }
-                    if soulseek.account != nil {
-                        Button("Sign out", role: .destructive) { soulseek.signOut(); password = "" }
+                } else {
+                    TextField("Username", text: $user).textContentType(.username)
+                    SecureField("Password", text: $password).textContentType(.password)
+                    Button("Sign in") {
+                        soulseek.signIn(.init(user: user.trimmingCharacters(in: .whitespaces), password: password))
                     }
-                } footer: { footer }
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .listRowBackground(Color.white.opacity(0.08))
-                Section {
-                    Toggle("Share the music on this iPhone", isOn: $soulseek.isSharing).tint(.green)
-                    if soulseek.isSharing {
-                        LabeledContent("Songs shared", value: "\(soulseek.sharedCount)")
-                        LabeledContent("Uploading now", value: "\(soulseek.uploads.count(where: \.isRunning))")
-                        LabeledContent("Sent since opening", value: "\(soulseek.sentCount)")
-                    }
-                } footer: {
-                    Text("Anyone on Soulseek can browse and download every song stored on this iPhone while Peebuz is open. This uses mobile data when you're away from Wi-Fi.")
+                    .disabled(user.isEmpty || password.isEmpty)
+                    .tint(.blue)
                 }
-                .listRowBackground(Color.white.opacity(0.08))
+                if soulseek.account != nil {
+                    Button("Sign out", role: .destructive) { soulseek.signOut(); password = "" }
+                }
+            } footer: { footer }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .listRowBackground(Color.white.opacity(0.08))
+            Section {
+                Toggle("Share the music on this iPhone", isOn: $soulseek.isSharing).tint(.green)
+                if soulseek.isSharing {
+                    LabeledContent("Songs shared", value: "\(soulseek.sharedCount)")
+                    LabeledContent("Uploading now", value: "\(soulseek.uploads.count(where: \.isRunning))")
+                    LabeledContent("Sent since opening", value: "\(soulseek.sentCount)")
+                }
+            } footer: {
+                Text("Anyone on Soulseek can browse and download every song stored on this iPhone while Peebuz is open. This uses mobile data when you're away from Wi-Fi.")
             }
-            .scrollContentBackground(.hidden)
-            .navigationTitle("Soulseek")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
-            .onAppear { user = soulseek.account?.user ?? "" }
+            .listRowBackground(Color.white.opacity(0.08))
         }
-        .presentationBackground { Style.sheet }
+        .scrollContentBackground(.hidden)
+        .navigationTitle("Soulseek")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { user = soulseek.account?.user ?? "" }
     }
 
     private var footer: some View {
         switch soulseek.status {
         case .online: Text("Online")
         case .failed(let reason): Text(reason).foregroundStyle(.red)
+        case .connecting: Text("Connecting…")
         default: Text("A new name creates an account. Soulseek sends the password unencrypted, so don't reuse one.")
         }
     }

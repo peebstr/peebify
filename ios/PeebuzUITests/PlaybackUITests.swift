@@ -30,7 +30,7 @@ final class PlaybackUITests: XCTestCase {
         shot("2 album")
         app.buttons["Play"].firstMatch.tap()
 
-        app.buttons.containing(NSPredicate(format: "label CONTAINS 'Deep Blue' AND label CONTAINS '24-bit'")).firstMatch.tap()
+        app.buttons["mini player"].firstMatch.tap()
         let quality = app.buttons["quality"]
         XCTAssert(quality.waitForExistence(timeout: 5))
         XCTAssertEqual(quality.label, "FLAC · 24-bit · 48 kHz")
@@ -64,7 +64,7 @@ final class PlaybackUITests: XCTestCase {
         shot("6 offline")
         app.buttons.containing(NSPredicate(format: "label CONTAINS 'Studio Master'")).firstMatch.tap()
         app.buttons["Play"].firstMatch.tap()
-        app.buttons.containing(NSPredicate(format: "label CONTAINS 'Deep Blue' AND label CONTAINS '24-bit'")).firstMatch.tap()
+        app.buttons["mini player"].firstMatch.tap()
         let seek = app.descendants(matching: .any)["seek"]
         XCTAssert(seek.waitForExistence(timeout: 5))
         let before = seek.value as? String
@@ -77,7 +77,7 @@ final class PlaybackUITests: XCTestCase {
         // Needs an 'On The Phone' album in Documents, starting with a short track.
         app.buttons.containing(NSPredicate(format: "label CONTAINS 'On The Phone'")).firstMatch.tap()
         app.buttons["Play"].firstMatch.tap()
-        let second = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Local Two' AND label CONTAINS '16-bit'")).firstMatch
+        let second = app.buttons.matching(NSPredicate(format: "identifier == 'mini player' AND label CONTAINS 'Local Two'")).firstMatch
         XCTAssert(second.waitForExistence(timeout: 25), "The next track didn't start by itself")
         shot("8 imported")
     }

@@ -35,21 +35,25 @@ struct Badge: View {
 }
 
 struct TrackRow: View {
+    /// What most songs on an album page have in common. Rows only show what's different.
+    struct Usual: Equatable { let artist, badge: String }
+
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     let track: Track
-    let showsCover: Bool
+    var usual: Usual?
 
     var body: some View {
+        let badge = library.asPlayed(track).badge
         HStack(spacing: 12) {
-            if showsCover {
+            if usual == nil {
                 Cover(id: track.coverID, points: 60).frame(width: 44, height: 44).clipShape(.rect(cornerRadius: 6))
             } else {
-                Text(track.number > 0 ? "\(track.number)" : "").font(.mono(.footnote)).foregroundStyle(.secondary).frame(width: 22)
+                Text(track.number > 0 ? "\(track.number)" : "").font(.mono(.footnote)).foregroundStyle(.secondary).frame(minWidth: 22)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(track.title).font(.mono(.body, track == player.current ? .bold : .regular))
-                Text(track.artist).font(.mono(.footnote)).foregroundStyle(.secondary)
+                Text(track.title).font(.mono(.body, track.id == player.current?.id ? .bold : .regular))
+                if track.artist != usual?.artist { Text(track.artist).font(.mono(.footnote)).foregroundStyle(.secondary) }
             }
             .lineLimit(1)
             Spacer(minLength: 8)
@@ -58,11 +62,15 @@ struct TrackRow: View {
             }
             if library.downloads.isActive(track) {
                 ProgressView().controlSize(.mini)
-            } else if library.localFile(track) != nil {
+            } else if library.server != nil, library.localFile(track) != nil {
                 Image(systemName: "iphone").font(.mono(.caption2)).foregroundStyle(.secondary).accessibilityLabel("On this iPhone")
             }
-            Badge(text: library.asPlayed(track).badge)
+            if badge != usual?.badge { Badge(text: badge) }
+            if usual != nil, track.duration > 0 {
+                Text(Track.clock(track.duration)).font(.mono(.footnote)).foregroundStyle(.secondary)
+            }
         }
+        .frame(minHeight: usual == nil ? nil : 30)
         .contentShape(.rect)
         .opacity(library.isPlayable(track) ? 1 : 0.4)
     }
@@ -72,31 +80,43 @@ struct TrackRows: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     let tracks: [Track]
-    let showsCover: Bool
+    /// Shows only these, but plays on through the rest.
+    var range: Range<Int>?
+    var usual: TrackRow.Usual?
 
     var body: some View {
-        ForEach(Array(tracks.enumerated()), id: \.element.id) { position, track in
-            Button { player.play(tracks, at: position) } label: { TrackRow(track: track, showsCover: showsCover) }
+        let range = range ?? tracks.indices
+        ForEach(Array(zip(range, tracks[range])), id: \.1.id) { position, track in
+            Button { player.play(tracks, at: position) } label: { TrackRow(track: track, usual: usual) }
                 .buttonStyle(.plain)
                 .disabled(!library.isPlayable(track))
-                .trackMenu(track)
+                .trackMenu(track, isInAlbum: usual != nil)
         }
+        .plainRow()
     }
 }
 
 extension View {
-    func trackMenu(_ track: Track) -> some View { modifier(TrackMenu(track: track)) }
+    func trackMenu(_ track: Track, isInAlbum: Bool = false) -> some View { modifier(TrackMenu(track: track, isInAlbum: isInAlbum)) }
 }
 
 private struct TrackMenu: ViewModifier {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @Environment(Router.self) private var router
     @State private var isEditing = false
     @State private var isAdding = false
+    @State private var queued = 0
     let track: Track
+    let isInAlbum: Bool
 
     func body(content: Content) -> some View {
         content
+            .swipeActions(edge: .leading) {
+                Button("Add to queue", systemImage: "text.append") { player.playLast([track]); queued += 1 }.tint(.blue)
+                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]); queued += 1 }.tint(.indigo)
+            }
+            .sensoryFeedback(.success, trigger: queued)
             .contextMenu {
                 let isFavorite = library.favorites.contains(track.id)
                 Button(isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: isFavorite ? "heart.slash" : "heart") {
@@ -105,6 +125,10 @@ private struct TrackMenu: ViewModifier {
                 Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }
                 Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }
                 Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                if let album = library.album(of: track) {
+                    if !isInAlbum { Button("Go to album", systemImage: "square.stack") { router.open(album) } }
+                    Button("Go to artist", systemImage: "person") { router.open(album.artist) }
+                }
                 if library.localFile(track) != nil, library.asPlayed(track).bitDepth > 0 {
                     Button("Check quality", systemImage: "waveform") { Task { await library.checkQuality(track) } }
                 }

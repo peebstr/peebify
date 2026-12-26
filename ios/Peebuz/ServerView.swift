@@ -10,37 +10,33 @@ struct ServerView: View {
     @State private var isConnecting = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("https://machine.tailnet.ts.net", text: $address).keyboardType(.URL).textContentType(.URL)
-                    TextField("Username", text: $user).textContentType(.username)
-                    SecureField("Password", text: $password).textContentType(.password)
-                } footer: {
-                    Text(problem ?? "Tailscale has to be on for a ts.net address.").foregroundStyle(problem == nil ? Color.secondary : .red)
-                }
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .listRowBackground(Color.white.opacity(0.08))
-                Section {
-                    Button(isConnecting ? "Connecting…" : "Connect", action: connect).tint(.blue)
-                        .disabled(isConnecting || address.isEmpty || user.isEmpty || password.isEmpty)
-                    if library.server != nil {
-                        Button("Sign out", role: .destructive) { library.signOut(); dismiss() }
-                    }
-                }
-                .listRowBackground(Color.white.opacity(0.08))
+        Form {
+            Section {
+                TextField("https://machine.tailnet.ts.net", text: $address).keyboardType(.URL).textContentType(.URL)
+                TextField("Username", text: $user).textContentType(.username)
+                SecureField("Password", text: $password).textContentType(.password)
+            } footer: {
+                Text(problem ?? "Tailscale has to be on for a ts.net address.").foregroundStyle(problem == nil ? Color.secondary : .red)
             }
-            .scrollContentBackground(.hidden)
-            .navigationTitle("Server")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
-            .onAppear {
-                address = library.server?.url.absoluteString ?? ""
-                user = library.server?.user ?? ""
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .listRowBackground(Color.white.opacity(0.08))
+            Section {
+                Button(isConnecting ? "Connecting…" : "Connect", action: connect).tint(.blue)
+                    .disabled(isConnecting || address.isEmpty || user.isEmpty || password.isEmpty)
+                if library.server != nil {
+                    Button("Sign out", role: .destructive) { library.signOut(); dismiss() }
+                }
             }
+            .listRowBackground(Color.white.opacity(0.08))
         }
-        .presentationBackground { Style.sheet }
+        .scrollContentBackground(.hidden)
+        .navigationTitle("Server")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            address = library.server?.url.absoluteString ?? ""
+            user = library.server?.user ?? ""
+        }
     }
 
     private func connect() {

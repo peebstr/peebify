@@ -73,7 +73,8 @@ struct LyricsView: View {
             while lyrics.isSynced, !Task.isCancelled {
                 let now = lyrics.index(at: player.time + 0.15)
                 if now != active { active = now }
-                try await Task.sleep(for: .milliseconds(150))
+                // Playback keeps the app running with the screen off.
+                try await Task.sleep(for: .milliseconds(UIApplication.shared.applicationState == .background ? 2000 : 150))
             }
         } catch {
             if !Task.isCancelled { phase = .missing("Couldn't load lyrics. \(error.localizedDescription)") }

@@ -23,7 +23,7 @@ struct ServerView: View {
                 .autocorrectionDisabled()
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Button(isConnecting ? "Connecting…" : "Connect", action: connect)
+                    Button(isConnecting ? "Connecting…" : "Connect", action: connect).tint(.blue)
                         .disabled(isConnecting || address.isEmpty || user.isEmpty || password.isEmpty)
                     if library.server != nil {
                         Button("Sign out", role: .destructive) { library.signOut(); dismiss() }

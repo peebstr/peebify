@@ -7,7 +7,7 @@ import Observation
 final class Player {
     enum Repeat: String, Codable { case off, all, one }
 
-    private struct SavedQueue: Codable { let queue, ordered: [Track] }
+    private struct SavedQueue: Codable, Sendable { let queue, ordered: [Track] }
     private struct Place: Codable { let id: String; let index: Int; let time: Double; let isShuffled: Bool; let repeats: Repeat }
 
     private(set) var queue: [Track] = []
@@ -24,12 +24,13 @@ final class Player {
 
     @ObservationIgnored private let av = AVQueuePlayer()
     @ObservationIgnored private let library: Library
-    @ObservationIgnored private var upcoming: (item: AVPlayerItem, index: Int)?
+    @ObservationIgnored private var upcoming: (item: AVPlayerItem, index: Int, id: String)?
     @ObservationIgnored private var ordered: [Track] = []
     @ObservationIgnored private var observers: Set<AnyCancellable> = []
     /// Where a seek or a restored song is heading. It counts as the current time until the audio gets there.
     @ObservationIgnored private var target: Double?
     @ObservationIgnored private var seeks = 0
+    @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var heard = (seconds: 0.0, last: 0.0, since: Date.now, isReported: false)
     @ObservationIgnored private var itemObserver: AnyCancellable?
 
@@ -182,9 +183,16 @@ final class Player {
     }
 
     private func saveQueue() {
-        do { try JSONEncoder().encode(SavedQueue(queue: queue, ordered: ordered)).write(to: Storage.queue, options: .atomic) }
-        catch { failure = "Couldn't save the queue: \(error.localizedDescription)" }
+        let (saved, last) = (SavedQueue(queue: queue, ordered: ordered), saving)
+        saving = Task {
+            await last?.value
+            do { try await Self.write(saved) } catch { failure = "Couldn't save the queue: \(error.localizedDescription)" }
+        }
         savePlace()
+    }
+
+    @concurrent private static func write(_ saved: SavedQueue) async throws {
+        try JSONEncoder().encode(saved).write(to: Storage.queue, options: .atomic)
     }
 
     private func savePlace() {
@@ -257,12 +265,14 @@ final class Player {
     private func prepareNext() {
         // Already playing, but itemChanged has not run yet.
         if let upcoming, upcoming.item === av.currentItem { return }
+        let next = repeats == .one ? index : following(wrapping: repeats == .all)
+        // The same song keeps what it has already loaded.
+        if let upcoming, let next, upcoming.id == queue[next].id { return self.upcoming = (upcoming.item, next, upcoming.id) }
         if let upcoming { av.remove(upcoming.item) }
         upcoming = nil
-        guard av.currentItem != nil, let next = repeats == .one ? index : following(wrapping: repeats == .all),
-              let item = item(for: queue[next]) else { return }
+        guard av.currentItem != nil, let next, let item = item(for: queue[next]) else { return }
         av.insert(item, after: nil)
-        upcoming = (item, next)
+        upcoming = (item, next, queue[next].id)
     }
 
     private func following(wrapping: Bool) -> Int? {
@@ -353,9 +363,11 @@ final class Player {
 
     private func publishState() {
         savePlace()
-        guard MPNowPlayingInfoCenter.default().nowPlayingInfo != nil else { return }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyPlaybackDuration] = duration
-        MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] = time
-        MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] = av.timeControlStatus == .playing ? 1 : 0
+        // Every assignment is sent to the system, so change it once.
+        guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+        info[MPMediaItemPropertyPlaybackDuration] = duration
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = time
+        info[MPNowPlayingInfoPropertyPlaybackRate] = av.timeControlStatus == .playing ? 1.0 : 0.0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 }

@@ -1,0 +1,752 @@
+import CryptoKit
+import Foundation
+import Network
+import Observation
+import UIKit
+
+/// A Soulseek client. It runs while the app does, so files are only shared while Peebuz is open or playing.
+@MainActor @Observable
+final class Soulseek {
+    enum Status: Equatable { case off, connecting, online, failed(String) }
+
+    struct Account: Codable, Equatable { var user, password: String }
+
+    struct Message: Codable, Identifiable {
+        let id: UInt32
+        let user, text: String
+        let date: Date
+    }
+
+    struct Download: Identifiable, Codable {
+        enum State: Equatable, Codable { case waiting(Int?), running, done, failed(String) }
+        var find: Find
+        var state = State.waiting(nil)
+        var received: UInt64 = 0
+        var date = Date.now
+        var id: String { find.id }
+        var isActive: Bool { if case .waiting = state { true } else { state == .running } }
+    }
+
+    struct Upload: Identifiable {
+        let id = UUID()
+        let user, path: String
+        var isRunning = false
+    }
+
+    private(set) var status = Status.off
+    private(set) var account = Keychain.load(Account.self, "soulseek")
+    private(set) var finds: [Find] = []
+    private(set) var isSearching = false
+    private(set) var downloads = Soulseek.savedDownloads() {
+        didSet { if oldValue.map(\.state) != downloads.map(\.state) { saveDownloads() } }
+    }
+    private(set) var uploads: [Upload] = []
+    private(set) var sentCount = 0
+    private(set) var sharedCount = 0
+    private(set) var messages = UserDefaults.standard.value([Message].self, for: "soulseekMessages") ?? []
+    var unread = 0
+    var isSharing = UserDefaults.standard.bool(forKey: "soulseekSharing") {
+        didSet {
+            UserDefaults.standard.set(isSharing, forKey: "soulseekSharing")
+            Task { await updateShares() }
+        }
+    }
+
+    @ObservationIgnored private let library: Library
+    @ObservationIgnored private var server: Link?
+    @ObservationIgnored private var listener: NWListener?
+    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var peers: [String: Link] = [:]
+    @ObservationIgnored private var addresses = Waiters<String, (host: String, port: UInt16)>()
+    @ObservationIgnored private var pierced = Waiters<UInt32, Link>()
+    @ObservationIgnored private var answers = Waiters<String, Void>()
+    /// By user and folder, where an empty folder means everything.
+    @ObservationIgnored private var catalogs = Waiters<String, Catalog>()
+    /// Files another user is about to send, by user and token.
+    @ObservationIgnored private var expected: [String: String] = [:]
+    @ObservationIgnored private var shares = Shares()
+    @ObservationIgnored private var token = UInt32.random(in: 1...1_000_000)
+    @ObservationIgnored private(set) var searchToken: UInt32 = 0
+    @ObservationIgnored private var found: [Find] = []
+    @ObservationIgnored private var heard = ContinuousClock.now
+    private static let enough = 20_000
+    @ObservationIgnored private var visitors = 0
+    /// People with search results who couldn't connect here. Popular searches bring thousands.
+    @ObservationIgnored private var callers: [Caller] = []
+
+    private struct Caller { let user, kind, host: String, port: UInt16, token: UInt32 }
+
+    init(library: Library) { self.library = library }
+
+    // MARK: Connection
+
+    func signIn(_ new: Account) {
+        signOut()
+        account = new
+        connect()
+    }
+
+    func signOut() {
+        disconnect()
+        Keychain.forget("soulseek")
+        account = nil
+        messages = []
+        UserDefaults.standard.save(messages, for: "soulseekMessages")
+    }
+
+    func connect() {
+        guard let account, status != .online, status != .connecting else { return }
+        disconnect()
+        running = Task {
+            var pause = 2.0
+            while !Task.isCancelled {
+                status = .connecting
+                do {
+                    try await session(account)
+                } catch let error as Refused {
+                    status = .failed(error.text)
+                    break
+                } catch {
+                    if status == .online { pause = 2 }
+                    guard !Task.isCancelled else { break }
+                    status = .failed(error.localizedDescription)
+                }
+                guard !Task.isCancelled else { return }
+                dropConnections()
+                try? await Task.sleep(for: .seconds(pause))
+                pause = min(pause * 2, 60)
+            }
+            if !Task.isCancelled { dropConnections() }
+        }
+    }
+
+    func disconnect() {
+        running?.cancel()
+        running = nil
+        dropConnections()
+        status = .off
+    }
+
+    /// Won't be fixed by trying again.
+    private struct Refused: Error { let text: String }
+
+    private func dropConnections() {
+        server?.close()
+        server = nil
+        listener?.cancel()
+        listener = nil
+        peers.values.forEach { $0.close() }
+        peers = [:]
+        expected = [:]
+        uploads = []
+        callers = []
+        isSearching = false
+        let closed = Link.Closed()
+        addresses.failAll(closed)
+        pierced.failAll(closed)
+        answers.failAll(closed)
+        catalogs.failAll(closed)
+        for index in downloads.indices where downloads[index].isActive { downloads[index].state = .failed("Disconnected") }
+        updateIdleTimer()
+    }
+
+    private func session(_ account: Account) async throws {
+        let address = (UserDefaults.standard.string(forKey: "soulseekServer") ?? "server.slsknet.org:2242").split(separator: ":")
+        let link = Link(host: String(address[0]), port: UInt16(address.last ?? "") ?? 2242)
+        server = link
+        try await link.open()
+
+        var login = Packet(1)
+        login.add(account.user)
+        login.add(account.password)
+        // 177 is the number set aside for clients in development.
+        login.add(UInt32(177))
+        login.add(Insecure.MD5.hash(data: Data((account.user + account.password).utf8)).map { String(format: "%02x", $0) }.joined())
+        login.add(UInt32(1))
+        try await link.send(login.framed)
+
+        while !Task.isCancelled {
+            var message = try await link.message()
+            let code = try message.u32()
+            if code == 1 {
+                guard try message.bool() else { throw Refused(text: Self.explain(try message.string())) }
+                try Keychain.save(account, "soulseek")
+                let port = try await listen()
+                var wait = Packet(2)
+                wait.add(UInt32(port))
+                try await link.send(wait.framed)
+                var online = Packet(28)
+                online.add(UInt32(2))
+                try await link.send(online.framed)
+                status = .online
+                await updateShares()
+            } else {
+                // One odd message shouldn't end the session.
+                do { try handle(code, &message) } catch is Unpacker.Malformed {}
+            }
+        }
+    }
+
+    private static func explain(_ reason: String) -> String {
+        switch reason {
+        case "INVALIDPASS": "That name is taken, or the password is wrong."
+        case "INVALIDUSERNAME": "That name can't be used."
+        case "EMPTYPASSWORD": "Enter a password."
+        case "INVALIDVERSION": "The server no longer accepts this version of Peebuz."
+        default: "The server refused: \(reason)"
+        }
+    }
+
+    private func handle(_ code: UInt32, _ message: inout Unpacker) throws {
+        switch code {
+        case 3:
+            let user = try message.string()
+            let (address, port) = (try message.u32(), try message.u32())
+            if address == 0 || port == 0 { addresses.finish(user, .failure(Offline())) }
+            else { addresses.finish(user, .success((Self.host(address), UInt16(truncatingIfNeeded: port)))) }
+        case 18:
+            let (user, kind) = (try message.string(), try message.string())
+            let (address, port, token) = (try message.u32(), try message.u32(), try message.u32())
+            guard kind != "D" else { return }
+            let caller = Caller(user: user, kind: kind, host: Self.host(address), port: UInt16(truncatingIfNeeded: port), token: token)
+            if isBusy(with: user) || kind == "F" {
+                Task { await callBack(caller) }
+            } else if callers.count < 10_000 {
+                callers.append(caller)
+                heard = .now
+                callNext()
+            }
+        case 22:
+            let (id, time) = (try message.u32(), try message.u32())
+            let new = Message(id: id, user: try message.string(), text: try message.string(), date: Date(timeIntervalSince1970: Double(time)))
+            if !messages.contains(where: { $0.id == id && $0.user == new.user }) {
+                messages = Array(([new] + messages).prefix(200))
+                UserDefaults.standard.save(messages, for: "soulseekMessages")
+                unread += 1
+            }
+            var received = Packet(23)
+            received.add(id)
+            tell(received)
+        case 41:
+            throw Refused(text: "Signed in with this name somewhere else.")
+        case 1001:
+            pierced.finish(try message.u32(), .failure(Waiters<UInt32, Link>.TimedOut()))
+        default: break
+        }
+    }
+
+    private struct Offline: LocalizedError { var errorDescription: String? { "They're offline." } }
+
+    private static func host(_ address: UInt32) -> String { [24, 16, 8, 0].map { "\(address >> $0 & 255)" }.joined(separator: ".") }
+
+    private func tell(_ packet: Packet) {
+        guard let server else { return }
+        Task { try? await server.send(packet.framed) }
+    }
+
+    private func nextToken() -> UInt32 {
+        token &+= 1
+        return token
+    }
+
+    // MARK: Other users
+
+    private static let visitorLimit = 150
+
+    private func listen() async throws -> UInt16 {
+        do { return try await listen(on: 2234) } catch { return try await listen(on: .any) }
+    }
+
+    private func listen(on port: NWEndpoint.Port) async throws -> UInt16 {
+        let listener = try NWListener(using: .tcp, on: port)
+        self.listener = listener
+        listener.newConnectionHandler = { [weak self] connection in
+            Task { @MainActor in await self?.greet(Link(connection)) }
+        }
+        return try await withCheckedThrowingContinuation { waiting in
+            nonisolated(unsafe) var isDone = false
+            listener.stateUpdateHandler = { [weak listener] state in
+                guard !isDone else { return }
+                switch state {
+                case .ready:
+                    isDone = true
+                    waiting.resume(returning: listener?.port?.rawValue ?? 0)
+                case .failed(let error), .waiting(let error):
+                    isDone = true
+                    listener?.cancel()
+                    waiting.resume(throwing: error)
+                case .cancelled:
+                    isDone = true
+                    waiting.resume(throwing: Link.Closed())
+                default: break
+                }
+            }
+            listener.start(queue: .main)
+        }
+    }
+
+    private func greet(_ link: Link) async {
+        guard visitors < Self.visitorLimit + 50 else { return link.close() }
+        visitors += 1
+        defer { visitors -= 1 }
+        do {
+            try await link.open()
+            var hello = try await link.message(limit: 10_000)
+            switch try hello.u8() {
+            case 0: if !pierced.finish(try hello.u32(), .success(link)) { link.close() }
+            case 1:
+                let (user, kind) = (try hello.string(), try hello.string())
+                if kind == "P" { adopt(link, user) } else if kind == "F" { await receive(link, from: user) } else { link.close() }
+            default: link.close()
+            }
+        } catch { link.close() }
+    }
+
+    private func callNext() {
+        while visitors < Self.visitorLimit, !callers.isEmpty {
+            let caller = callers.removeLast()
+            visitors += 1
+            Task {
+                visitors -= 1
+                await callBack(caller)
+            }
+        }
+    }
+
+    private func isBusy(with user: String) -> Bool {
+        downloads.contains { $0.find.user == user && $0.isActive } || uploads.contains { $0.user == user }
+            || catalogs.isWaiting { $0.hasPrefix(user + "\u{1F}") }
+    }
+
+    /// Someone who can't reach this iPhone asked it to connect to them.
+    private func callBack(_ caller: Caller) async {
+        visitors += 1
+        defer {
+            visitors -= 1
+            callNext()
+        }
+        let (user, kind, token) = (caller.user, caller.kind, caller.token)
+        let link = Link(host: caller.host, port: caller.port)
+        do {
+            try await link.open(within: 5)
+            var hello = Packet()
+            hello.add(UInt8(0))
+            hello.add(token)
+            try await link.send(hello.framed)
+            if kind == "P" { adopt(link, user) } else { await receive(link, from: user) }
+        } catch {
+            link.close()
+            var failed = Packet(1001)
+            failed.add(token)
+            failed.add(user)
+            tell(failed)
+        }
+    }
+
+    private func reach(_ user: String, _ kind: String) async throws -> Link {
+        if kind == "P", let link = peers[user] { return link }
+        var ask = Packet(3)
+        ask.add(user)
+        let address = try await addresses.wait(for: user, seconds: 10) { tell(ask) }
+        let direct = Link(host: address.host, port: address.port)
+        do {
+            try await direct.open(within: 4)
+            var hello = Packet()
+            hello.add(UInt8(1))
+            hello.add(account?.user ?? "")
+            hello.add(kind)
+            hello.add(UInt32(0))
+            try await direct.send(hello.framed)
+            if kind == "P" { adopt(direct, user) }
+            return direct
+        } catch {
+            direct.close()
+            // Their network blocks us, so ask them to connect here instead.
+            let token = nextToken()
+            var call = Packet(18)
+            call.add(token)
+            call.add(user)
+            call.add(kind)
+            // Nicotine+ ignores this for up to 20 seconds after sending search results.
+            let asking = Task { [call] in
+                while !Task.isCancelled {
+                    tell(call)
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+            defer { asking.cancel() }
+            let link = try await pierced.wait(for: token, seconds: 25) {}
+            if kind == "P" { adopt(link, user) }
+            return link
+        }
+    }
+
+    private func adopt(_ link: Link, _ user: String) {
+        peers[user] = link
+        Task {
+            do {
+                while true {
+                    var message = try await link.message()
+                    let code = try message.u32()
+                    try await answer(code, &message, link, user)
+                }
+            } catch {
+                link.close()
+                guard peers[user] === link else { return }
+                peers[user] = nil
+                catalogs.failAll(error) { $0.hasPrefix(user + "\u{1F}") }
+            }
+        }
+    }
+
+    private func answer(_ code: UInt32, _ message: inout Unpacker, _ link: Link, _ user: String) async throws {
+        switch code {
+        case 4:
+            try await link.send(await Self.pack(5, shares.listing))
+        case 5:
+            let key = user + "\u{1F}"
+            guard catalogs.isWaiting({ $0 == key }) else { return }
+            catalogs.finish(key, .success(try await Self.catalog(message.rest, user: user)))
+        case 37:
+            guard catalogs.isWaiting({ $0.hasPrefix(user + "\u{1F}") }) else { return }
+            let (folder, catalog) = try await Self.folder(message.rest, user: user)
+            catalogs.finish(user + "\u{1F}" + folder, .success(catalog))
+        case 9:
+            let reply = try await Self.unpack(message.rest)
+            if reply.token == searchToken, isSearching, found.count < Self.enough {
+                found += reply.finds
+                heard = .now
+            }
+            // Hundreds of these stay open otherwise.
+            if !isBusy(with: user) { throw Link.Closed() }
+        case 15:
+            var info = Packet(16)
+            info.add("Peebuz, a music player for iPhone. Online while the app is open.")
+            info.add(false)
+            info.add(UInt32(Self.slots))
+            info.add(UInt32(uploads.count))
+            info.add(uploads.count < Self.slots)
+            try await link.send(info.framed)
+        case 36:
+            let (token, folder) = (try message.u32(), try message.string())
+            try await link.send(await Self.pack(37, shares.listing(of: folder, token: token)))
+        case 40:
+            let (direction, token, path) = (try message.u32(), try message.u32(), try message.string())
+            var reply = Packet(41)
+            reply.add(token)
+            if direction == 0 {
+                reply.add(false)
+                reply.add(shares.file(path) == nil ? "File not shared." : "Queued")
+                try await link.send(reply.framed)
+                try await queueUpload(path, user, link)
+            } else if let index = downloads.firstIndex(where: { $0.find.user == user && $0.find.path == path && $0.isActive }) {
+                let size = try message.u64()
+                if size > 0 { downloads[index].find.size = size }
+                expected["\(user)\u{1F}\(token)"] = downloads[index].id
+                reply.add(true)
+                try await link.send(reply.framed)
+            } else {
+                reply.add(false)
+                reply.add("Cancelled")
+                try await link.send(reply.framed)
+            }
+        case 41:
+            let token = try message.u32()
+            let isAllowed = try message.bool()
+            let reason = isAllowed ? "" : (try? message.string()) ?? ""
+            answers.finish("\(user)\u{1F}\(token)", isAllowed ? .success(()) : .failure(Refused(text: reason)))
+        case 43: try await queueUpload(try message.string(), user, link)
+        case 44:
+            let (path, place) = (try message.string(), Int(try message.u32()))
+            update(user, path) { if case .waiting = $0.state { $0.state = .waiting(place) } }
+        case 46:
+            let path = try message.string()
+            update(user, path) { if $0.isActive { $0.state = .failed("Their upload failed") } }
+        case 50:
+            let (path, reason) = (try message.string(), try message.string())
+            update(user, path) { if $0.isActive { $0.state = .failed(reason) } }
+        case 51:
+            let path = try message.string()
+            guard let place = uploads.firstIndex(where: { $0.user == user && $0.path == path }) else { return }
+            var reply = Packet(44)
+            reply.add(path)
+            reply.add(UInt32(place + 1))
+            try await link.send(reply.framed)
+        default: break
+        }
+    }
+
+    @concurrent private static func pack(_ code: UInt32, _ body: Packet) async -> Data {
+        var frame = Packet()
+        let packed = Zlib.compress(body.data)
+        frame.add(UInt32(packed.count + 4))
+        frame.add(code)
+        return frame.data + packed
+    }
+
+    @concurrent private static func unpack(_ data: Data) async throws -> (token: UInt32, finds: [Find]) {
+        try Find.reply(Zlib.expand(data))
+    }
+
+    // MARK: Browsing
+
+    /// Everything a user shares, or one folder of it.
+    func browse(_ user: String, folder: String = "") async throws -> Catalog {
+        guard status == .online else { throw Link.Closed() }
+        let link = try await reach(user, "P")
+        var ask = Packet(folder.isEmpty ? 4 : 36)
+        if !folder.isEmpty {
+            ask.add(nextToken())
+            ask.add(folder)
+        }
+        let data = ask.framed
+        // A long list takes a while to arrive.
+        return try await catalogs.wait(for: user + "\u{1F}" + folder, seconds: folder.isEmpty ? 120 : 30) {
+            Task { try? await link.send(data) }
+        }
+    }
+
+    @concurrent private static func catalog(_ data: Data, user: String) async throws -> Catalog {
+        var data = Unpacker(try Zlib.expand(data, limit: 128_000_000))
+        return try Catalog(user: user, &data)
+    }
+
+    @concurrent private static func folder(_ data: Data, user: String) async throws -> (String, Catalog) {
+        var data = Unpacker(try Zlib.expand(data))
+        _ = try data.u32()
+        return (try data.string(), try Catalog(user: user, &data))
+    }
+
+    // MARK: Search
+
+    func search(_ text: String) async {
+        let words = text.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty, status == .online else { return }
+        let mine = nextToken()
+        searchToken = mine
+        (finds, found, callers, isSearching) = ([], [], [], true)
+        var packet = Packet(26)
+        packet.add(mine)
+        packet.add(words)
+        tell(packet)
+        var ranked = 0
+        heard = .now
+        let started = ContinuousClock.now
+        // Answers to an earlier search can hold these up, so listen until it goes quiet.
+        while ContinuousClock.now - started < .seconds(60), ContinuousClock.now - heard < .seconds(15), found.count < Self.enough {
+            try? await Task.sleep(for: .seconds(1))
+            guard searchToken == mine else { return }
+            if found.count != ranked {
+                ranked = found.count
+                finds = await Self.rank(found)
+            }
+        }
+        if searchToken == mine {
+            isSearching = false
+            callers = []
+        }
+    }
+
+    @concurrent private static func rank(_ finds: [Find]) async -> [Find] { Array(Find.ranked(finds).prefix(2000)) }
+
+    // MARK: Downloads
+
+    func download(_ find: Find) {
+        if let index = downloads.firstIndex(where: { $0.id == find.id }) {
+            guard !downloads[index].isActive, downloads[index].state != .done else { return }
+            downloads[index].state = .waiting(nil)
+        } else {
+            downloads.insert(Download(find: find), at: 0)
+            if downloads.count > 500, let old = downloads.lastIndex(where: { !$0.isActive }) { downloads.remove(at: old) }
+        }
+        updateIdleTimer()
+        Task {
+            do {
+                let link = try await reach(find.user, "P")
+                for code: UInt32 in [43, 51] {
+                    var ask = Packet(code)
+                    ask.add(find.path)
+                    try await link.send(ask.framed)
+                }
+            } catch { update(find.user, find.path) { if $0.isActive { $0.state = .failed(error.localizedDescription) } } }
+        }
+    }
+
+    private static func savedDownloads() -> [Download] {
+        guard let data = try? Data(contentsOf: Storage.soulseek), var saved = try? JSONDecoder().decode([Download].self, from: data) else { return [] }
+        for index in saved.indices {
+            let file = Storage.imports.appending(path: saved[index].find.safePath)
+            if saved[index].isActive {
+                saved[index].state = .failed("Interrupted")
+            } else if saved[index].state == .done, !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+                saved[index].state = .failed("No longer on this iPhone")
+            }
+        }
+        return saved
+    }
+
+    private func saveDownloads() {
+        try? JSONEncoder().encode(downloads).write(to: Storage.soulseek, options: .atomic)
+    }
+
+    /// The songs stay in the library.
+    func clearFinished() { downloads.removeAll { $0.state == .done } }
+
+    func cancel(_ download: Download) {
+        downloads.removeAll { $0.id == download.id }
+        try? FileManager.default.removeItem(at: Self.partial(download.find))
+        updateIdleTimer()
+    }
+
+    private func update(_ user: String, _ path: String, _ change: (inout Download) -> Void) {
+        guard let index = downloads.firstIndex(where: { $0.find.user == user && $0.find.path == path }) else { return }
+        change(&downloads[index])
+        updateIdleTimer()
+    }
+
+    /// iOS stops transfers when the screen locks.
+    private func updateIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = downloads.contains(where: \.isActive)
+    }
+
+    private static func partial(_ find: Find) -> URL {
+        let name = SHA256.hash(data: Data(find.id.utf8)).map { String(format: "%02x", $0) }.joined()
+        return Storage.incoming.appending(path: name)
+    }
+
+    private func receive(_ link: Link, from user: String) async {
+        defer { link.close() }
+        guard var header = try? await Unpacker(link.read(4)), let token = try? header.u32(),
+              let id = expected.removeValue(forKey: "\(user)\u{1F}\(token)"),
+              let find = downloads.first(where: { $0.id == id && $0.isActive })?.find else { return }
+        update(user, find.path) { $0.state = .running }
+        do {
+            try await Self.save(link, to: Self.partial(find), size: find.size) { [weak self] received in
+                guard let self, downloads.contains(where: { $0.id == id }) else { return false }
+                update(user, find.path) { $0.received = received }
+                return true
+            }
+            let target = Storage.imports.appending(path: find.safePath)
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) {
+                _ = try FileManager.default.replaceItemAt(target, withItemAt: Self.partial(find))
+            } else {
+                try FileManager.default.moveItem(at: Self.partial(find), to: target)
+            }
+            update(user, find.path) { $0.state = .done }
+            await library.rescan()
+            await updateShares()
+        } catch {
+            update(user, find.path) { if $0.isActive { $0.state = .failed(error.localizedDescription) } }
+        }
+    }
+
+    /// Picks up where an earlier try stopped. `progress` returns false once the download was cancelled.
+    @concurrent private static func save(_ link: Link, to file: URL, size: UInt64, progress: @MainActor (UInt64) -> Bool) async throws {
+        if !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+            FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: nil)
+        }
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        var received = try handle.seekToEnd()
+        if received > size {
+            try handle.truncate(atOffset: 0)
+            received = 0
+        }
+        var offset = Packet()
+        offset.add(received)
+        try await link.send(offset.data)
+        var shown = ContinuousClock.now
+        while received < size {
+            let data = try await link.some(Int(min(size - received, 262_144)))
+            try handle.write(contentsOf: data)
+            received += UInt64(data.count)
+            if ContinuousClock.now - shown > .milliseconds(250) || received == size {
+                shown = .now
+                guard await progress(received) else { throw CancellationError() }
+            }
+        }
+    }
+
+    // MARK: Sharing
+
+    private static let slots = 2
+
+    func updateShares() async {
+        let songs = isSharing ? library.tracks.compactMap { track in library.localFile(track).map { (library.asPlayed(track), $0) } } : []
+        shares = await Self.collect(songs)
+        sharedCount = shares.count
+        guard status == .online else { return }
+        var counts = Packet(35)
+        counts.add(UInt32(shares.folders.count))
+        counts.add(UInt32(shares.count))
+        tell(counts)
+    }
+
+    @concurrent private static func collect(_ songs: [(Track, URL)]) async -> Shares { Shares(songs) }
+
+    private func queueUpload(_ path: String, _ user: String, _ link: Link) async throws {
+        guard shares.file(path) != nil, uploads.filter({ $0.user == user }).count < 50 else {
+            var denied = Packet(50)
+            denied.add(path)
+            denied.add(shares.file(path) == nil ? "File not shared." : "Too many files")
+            return try await link.send(denied.framed)
+        }
+        guard !uploads.contains(where: { $0.user == user && $0.path == path }) else { return }
+        uploads.append(Upload(user: user, path: path))
+        startUploads()
+    }
+
+    private func startUploads() {
+        while uploads.count(where: \.isRunning) < Self.slots, let index = uploads.firstIndex(where: { !$0.isRunning }) {
+            uploads[index].isRunning = true
+            let upload = uploads[index]
+            Task {
+                await send(upload)
+                uploads.removeAll { $0.id == upload.id }
+                startUploads()
+            }
+        }
+    }
+
+    private func send(_ upload: Upload) async {
+        guard let file = shares.file(upload.path) else { return }
+        do {
+            let link = try await reach(upload.user, "P")
+            let token = nextToken()
+            var offer = Packet(40)
+            offer.add(UInt32(1))
+            offer.add(token)
+            offer.add(upload.path)
+            offer.add(file.size)
+            let data = offer.framed
+            try await answers.wait(for: "\(upload.user)\u{1F}\(token)", seconds: 30) {
+                Task { try? await link.send(data) }
+            }
+            let transfer = try await reach(upload.user, "F")
+            defer { transfer.close() }
+            try await Self.send(file, token, over: transfer)
+            sentCount += 1
+        } catch {
+            guard let link = peers[upload.user] else { return }
+            var failed = Packet(46)
+            failed.add(upload.path)
+            try? await link.send(failed.framed)
+        }
+    }
+
+    @concurrent private static func send(_ file: Shares.File, _ token: UInt32, over link: Link) async throws {
+        var start = Packet()
+        start.add(token)
+        try await link.send(start.data)
+        var reply = Unpacker(try await link.read(8))
+        let offset = try reply.u64()
+        guard offset <= file.size else { throw Unpacker.Malformed() }
+        let handle = try FileHandle(forReadingFrom: file.url)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: offset)
+        while let data = try handle.read(upToCount: 131_072), !data.isEmpty { try await link.send(data) }
+        // The other side closes the connection once it has everything.
+        _ = try? await link.some(1)
+    }
+}

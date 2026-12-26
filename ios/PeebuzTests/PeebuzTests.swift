@@ -154,6 +154,13 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(Player.countsAsPlayed(0), 240)
     }
 
+    func testAnAlbumSharesOneCover() {
+        var tracks = [track("1", number: 2), track("2", number: 1), track("3")]
+        for index in tracks.indices { tracks[index].coverID = "mf-\(index + 1)" }
+        tracks[2].albumID = "other"
+        XCTAssertEqual(Library.sharingCovers(tracks).map(\.coverID), ["mf-2", "mf-2", "mf-3"])
+    }
+
     func testHistorySkipsTheSameSongTwiceInARow() {
         var history: [Played] = []
         for id in ["1", "1", "2", "1"] { history = Played.adding(track(id), at: .now, to: history) }
@@ -184,5 +191,66 @@ final class PeebuzTests: XCTestCase {
             XCTAssertGreaterThan(player.time, goal, "Playback stopped after seeking")
         }
         player.toggle()
+    }
+
+    private func soulseekReply(_ files: [(path: String, size: UInt64, attributes: [(UInt32, Int)])]) -> Data {
+        var packet = Packet()
+        packet.add("someone")
+        packet.add(UInt32(7))
+        packet.add(UInt32(files.count))
+        for file in files { Find.add(name: file.path, size: file.size, attributes: file.attributes, to: &packet) }
+        packet.add(true)
+        packet.add(UInt32(1000))
+        packet.add(UInt32(3))
+        return packet.data
+    }
+
+    func testReadsAndRanksSoulseekResults() throws {
+        let data = soulseekReply([
+            ("a\\Album\\1.mp3", 9_000_000, [(0, 320), (1, 200)]), ("a\\Album\\2.flac", 30_000_000, [(1, 200), (4, 44100), (5, 16)]),
+            ("a\\Album\\3.flac", 90_000_000, [(1, 200), (4, 96000), (5, 24)]), ("a\\Album\\4.flac", 99_000_000, [(1, 200), (4, 96000), (5, 24)]),
+            ("a\\Album\\cover.jpg", 1, []),
+        ])
+        let reply = try Find.reply(Zlib.expand(Zlib.compress(data)))
+        XCTAssertEqual(reply.token, 7)
+        XCTAssertEqual(Find.ranked(reply.finds).map(\.name), ["4.flac", "3.flac", "2.flac", "1.mp3"])
+        XCTAssertEqual(Find.ranked(reply.finds)[0].quality, "FLAC 24/96")
+        XCTAssertEqual(reply.finds[0].quality, "MP3 320")
+        XCTAssertTrue(reply.finds[0].hasSlot)
+    }
+
+    func testDamagedSoulseekMessagesNeverCrash() throws {
+        let data = soulseekReply([("a\\b.flac", 1, [(1, 200)])])
+        for length in 0..<data.count { XCTAssertThrowsError(try Find.reply(data.prefix(length))) }
+        let packed = Zlib.compress(data)
+        for length in 0..<packed.count { XCTAssertThrowsError(try Zlib.expand(packed.prefix(length))) }
+        XCTAssertThrowsError(try Zlib.expand(Zlib.compress(Data(count: 1_000_000)), limit: 999_999))
+    }
+
+    func testSoulseekDownloadsStayInTheirFolder() {
+        func path(_ remote: String) -> String { Find(user: "u", path: remote, size: 1).safePath }
+        XCTAssertEqual(path("@@x\\Artist\\Album\\01 Song.FLAC"), "Soulseek/Album/01 Song.flac")
+        XCTAssertEqual(path("..\\..\\..\\x.flac"), "Soulseek/Unsorted/x.flac")
+        XCTAssertEqual(path("a\\../../etc\\../../x.flac"), "Soulseek/_.._etc/_.._x.flac")
+        XCTAssertEqual(path(".flac"), "Soulseek/Unsorted/flac.")
+    }
+
+    func testReadsAnotherUsersFolders() throws {
+        var packet = Packet()
+        packet.add(UInt32(3))
+        for (folder, files) in [("Music\\B\\Two", ["1.flac", "cover.jpg"]), ("Music\\A 10", []), ("Music\\A 9", ["x.mp3"])] {
+            packet.add(folder)
+            packet.add(UInt32(files.count))
+            for file in files { Find.add(name: file, size: 5, attributes: [(1, 10)], to: &packet) }
+        }
+        var data = Unpacker(packet.data)
+        let catalog = try Catalog(user: "u", &data)
+        XCTAssertEqual(catalog.start, "Music")
+        XCTAssertEqual(catalog.folders(in: "Music").map(Catalog.name), ["A 9", "A 10", "B"])
+        XCTAssertEqual(catalog.files(in: "Music\\B\\Two").map(\.path), ["Music\\B\\Two\\1.flac"])
+        for length in 0..<packet.data.count {
+            var cut = Unpacker(packet.data.prefix(length))
+            XCTAssertThrowsError(try Catalog(user: "u", &cut))
+        }
     }
 }

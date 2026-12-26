@@ -31,6 +31,12 @@ struct Server: Codable, Equatable {
 
     func ping() async throws { _ = try await call("ping", timeout: 6) }
 
+    /// Changes whenever the server has rescanned its files. Nil while it is scanning.
+    func libraryVersion() async throws -> String? {
+        guard let scan = try await call("getScanStatus", timeout: 6).scanStatus, scan.scanning != true, let last = scan.lastScan else { return nil }
+        return "\(url) \(user) \(last) \(scan.count ?? 0)"
+    }
+
     /// An empty query matches every song.
     func allTracks() async throws -> [Track] {
         let page = 500
@@ -85,9 +91,11 @@ struct Server: Codable, Equatable {
             let error: Problem?
             let searchResult3: Songs?
             let starred2: Songs?
+            let scanStatus: Scan?
             let lyricsList: LyricsList?
         }
         struct Problem: Decodable { let code: Int?; let message: String? }
+        struct Scan: Decodable { let scanning: Bool?; let count: Int?; let lastScan: String? }
         struct Songs: Decodable { let song: [Song]? }
         struct LyricsList: Decodable { let structuredLyrics: [Text]? }
         struct Text: Decodable {
@@ -141,25 +149,31 @@ extension JSONDecoder {
 }
 
 extension Server {
-    private static let item: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword, kSecAttrService: "Peebuz", kSecAttrAccount: "server",
-    ]
+    static func saved() -> Server? { Keychain.load(Server.self, "server") }
+    func save() throws { try Keychain.save(self, "server") }
+    static func forget() { Keychain.forget("server") }
+}
 
-    static func saved() -> Server? {
-        var result: CFTypeRef?
-        SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &result)
-        return (result as? Data).flatMap { try? JSONDecoder().decode(Server.self, from: $0) }
+enum Keychain {
+    private static func item(_ name: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "Peebuz", kSecAttrAccount: name]
     }
 
-    func save() throws {
-        Self.forget()
+    static func load<Value: Decodable>(_ type: Value.Type, _ name: String) -> Value? {
+        var result: CFTypeRef?
+        SecItemCopyMatching(item(name).merging([kSecReturnData: true]) { $1 } as CFDictionary, &result)
+        return (result as? Data).flatMap { try? JSONDecoder().decode(type, from: $0) }
+    }
+
+    static func save(_ value: some Encodable, _ name: String) throws {
+        forget(name)
         let attributes: [CFString: Any] = [
-            kSecValueData: try JSONEncoder().encode(self),
+            kSecValueData: try JSONEncoder().encode(value),
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        let status = SecItemAdd(Self.item.merging(attributes) { $1 } as CFDictionary, nil)
+        let status = SecItemAdd(item(name).merging(attributes) { $1 } as CFDictionary, nil)
         guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     }
 
-    static func forget() { SecItemDelete(item as CFDictionary) }
+    static func forget(_ name: String) { SecItemDelete(item(name) as CFDictionary) }
 }

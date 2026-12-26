@@ -121,6 +121,10 @@ struct PlayerView: View {
         .frosted(.rect(cornerRadius: 32))
     }
 
+    private func isResampled(_ track: Track) -> Bool {
+        track.sampleRate > 0 && player.outputRate > 0 && Track.kHz(player.outputRate) != Track.kHz(track.sampleRate)
+    }
+
     private var quality: some View {
         VStack(spacing: 5) {
             if let failure = player.failure {
@@ -137,7 +141,7 @@ struct PlayerView: View {
                 HStack(spacing: 4) {
                     Image(systemName: library.localFile(track) == nil ? "antenna.radiowaves.left.and.right" : "iphone")
                         .accessibilityLabel(library.localFile(track) == nil ? "Streaming" : "On this iPhone")
-                    Text("Output \(Track.kHz(player.outputRate)) · \(player.output)")
+                    Text(isResampled(track) ? "Resampled to \(Track.kHz(player.outputRate)) · \(player.output)" : player.output).lineLimit(1)
                 }
                 .font(.mono(.caption2))
                 .foregroundStyle(.white.opacity(0.65))

@@ -35,7 +35,7 @@ struct Track: Codable, Hashable, Identifiable {
 
     static func kHz(_ hertz: Int) -> String { number(hertz) + " kHz" }
 
-    private static func number(_ hertz: Int) -> String {
+    static func number(_ hertz: Int) -> String {
         (Double(hertz) / 1000).formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US_POSIX")))
     }
 

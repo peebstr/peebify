@@ -21,7 +21,7 @@ struct LibraryView: View {
             .navigationDestination(for: Album.self) { AlbumView(album: $0) }
             .navigationDestination(for: String.self) { ArtistView(name: $0) }
             .toolbar { toolbar }
-            .refreshable { await library.refresh() }
+            .refreshable { await library.refresh(force: true) }
             .sheet(isPresented: $showsServer) { ServerView() }
             .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { result in
                 switch result {
@@ -99,8 +99,8 @@ struct LibraryView: View {
         } description: {
             Text(library.isSyncing ? "Loading your library…" : "Connect to your server, or add files from this iPhone.")
         } actions: {
-            Button("Connect to server") { showsServer = true }.buttonStyle(.borderedProminent).foregroundStyle(.black)
-            Button("Import files") { showsImporter = true }
+            Button("Connect to server") { showsServer = true }.buttonStyle(.borderedProminent).tint(.blue)
+            Button("Import files") { showsImporter = true }.tint(.blue)
         }
     }
 

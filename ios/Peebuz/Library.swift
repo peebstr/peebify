@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 
 @MainActor @Observable
@@ -20,6 +21,8 @@ final class Library {
     private var imported: [Track] = []
     private var copies: [String: Track] = [:]
     @ObservationIgnored private var isSending = false
+    @ObservationIgnored private let network = NWPathMonitor()
+    @ObservationIgnored private var check: Task<Void, Never>?
     @ObservationIgnored private var outbox = UserDefaults.standard.value(Outbox.self, for: "outbox") ?? Outbox() {
         didSet { UserDefaults.standard.save(outbox, for: "outbox") }
     }
@@ -32,6 +35,10 @@ final class Library {
         if let data = try? Data(contentsOf: Storage.history), let saved = try? JSONDecoder().decode([Played].self, from: data) {
             history = saved
         }
+        network.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor in self?.networkChanged(isUp: path.status == .satisfied) }
+        }
+        network.start(queue: .main)
     }
 
     func localFile(_ track: Track) -> URL? {
@@ -99,10 +106,20 @@ final class Library {
         favorites = favorites.filter(Track.isImported)
     }
 
-    func refresh() async {
+    /// Covers Tailscale going up or down too.
+    private func networkChanged(isUp: Bool) {
+        check?.cancel()
+        guard isUp else { return isOnline = false }
+        check = Task {
+            await checkServer()
+            if isOnline { await send() }
+        }
+    }
+
+    func refresh(force: Bool = false) async {
         imported = await Task.detached { await Importer.scan() }.value
         merge()
-        await sync()
+        await sync(force: force)
     }
 
     /// Siri can start the app without showing it, which skips the usual refresh.
@@ -115,16 +132,21 @@ final class Library {
         if tracks.isEmpty { await sync() }
     }
 
-    func sync() async {
+    func sync(force: Bool = false) async {
         guard let server, !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
         do {
-            let fresh = try await server.allTracks()
+            let version = try await server.libraryVersion()
             // The account can change mid-request.
             guard server == self.server else { return }
             isOnline = true
-            replaceRemote(with: fresh)
+            if force || remote.isEmpty || version == nil || version != UserDefaults.standard.string(forKey: "libraryVersion") {
+                let fresh = Self.sharingCovers(try await server.allTracks())
+                guard server == self.server else { return }
+                replaceRemote(with: fresh)
+                UserDefaults.standard.set(version, forKey: "libraryVersion")
+            }
             await send()
             let starred = try await server.favorites()
             guard server == self.server else { return }
@@ -141,7 +163,8 @@ final class Library {
 
     func checkServer() async {
         guard let server else { return }
-        isOnline = (try? await server.ping()) != nil
+        let isUp = (try? await server.ping()) != nil
+        if !Task.isCancelled, server == self.server { isOnline = isUp }
     }
 
     func signIn(_ new: Server) async throws {
@@ -168,6 +191,10 @@ final class Library {
             let count = try await Task.detached { try Importer.copy(urls) }.value
             message = count == 0 ? "No new audio files found." : "Imported \(count) \(count == 1 ? "file" : "files")."
         } catch { message = "Import failed: \(error.localizedDescription)" }
+        await rescan()
+    }
+
+    func rescan() async {
         imported = await Task.detached { await Importer.scan() }.value
         merge()
     }
@@ -195,6 +222,17 @@ final class Library {
     nonisolated static func meaningful(_ spoken: String) -> String {
         let filler: Set = ["play", "some", "my", "the", "a", "any", "music", "song", "songs", "album", "by", "from", "in", "on", "peebuz"]
         return spoken.split(separator: " ").filter { !filler.contains($0.lowercased()) }.joined(separator: " ")
+    }
+
+    /// Navidrome gives every song its own cover, which would download an album's picture once per song.
+    nonisolated static func sharingCovers(_ tracks: [Track]) -> [Track] {
+        var covers: [String: String] = [:]
+        for album in Album.group(tracks) { covers[album.id] = album.coverTrack.coverID }
+        return tracks.map { track in
+            var shared = track
+            shared.coverID = covers[track.albumID] ?? track.coverID
+            return shared
+        }
     }
 
     private func replaceRemote(with fresh: [Track]) {

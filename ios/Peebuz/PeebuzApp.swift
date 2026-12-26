@@ -5,6 +5,7 @@ import SwiftUI
 struct PeebuzApp: App {
     @State private var library: Library
     @State private var player: Player
+    @State private var soulseek: Soulseek
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -13,6 +14,7 @@ struct PeebuzApp: App {
         _library = State(initialValue: library)
         let player = Player(library: library)
         _player = State(initialValue: player)
+        _soulseek = State(initialValue: Soulseek(library: library))
         AppDependencyManager.shared.add(dependency: SpokenRequest(library: library, player: player))
     }
 
@@ -21,12 +23,19 @@ struct PeebuzApp: App {
             RootView()
                 .environment(library)
                 .environment(player)
+                .environment(soulseek)
                 .preferredColorScheme(.dark)
                 .tint(.white)
                 .font(.mono(.body))
         }
         .onChange(of: phase, initial: true) {
-            if phase == .active { Task { await library.refresh() } }
+            if phase == .active {
+                Task {
+                    await library.refresh()
+                    await soulseek.updateShares()
+                }
+                soulseek.connect()
+            }
         }
     }
 }
@@ -41,6 +50,7 @@ struct RootView: View {
         @Bindable var library = library
         TabView {
             Tab("Library", systemImage: "square.stack") { LibraryView() }
+            Tab("Soulseek", systemImage: "point.3.connected.trianglepath.dotted") { SoulseekView() }
             Tab("Search", systemImage: "magnifyingglass", role: .search) { SearchView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)

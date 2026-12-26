@@ -5,8 +5,10 @@ enum Storage {
     static let downloads = folder("Downloads")
     static let artwork = folder("Artwork")
     static let lyrics = folder("Lyrics")
+    static let incoming = folder("Incoming")
     static let queue = URL.applicationSupportDirectory.appending(path: "queue.json")
     static let history = URL.applicationSupportDirectory.appending(path: "history.json")
+    static let soulseek = URL.applicationSupportDirectory.appending(path: "soulseek.json")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 
     private static func folder(_ name: String) -> URL {
@@ -25,7 +27,11 @@ enum Storage {
 
 @MainActor
 enum Artwork {
-    private static let cache = NSCache<NSString, UIImage>()
+    private static let cache = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 100_000_000
+        return cache
+    }()
     private static var loading: [String: Task<Data?, Never>] = [:]
 
     static func image(_ coverID: String?, points: CGFloat, server: Server?) async -> UIImage? {
@@ -37,7 +43,7 @@ enum Artwork {
         let scale = min(1, pixels / max(full.size.width, full.size.height, 1))
         let size = CGSize(width: full.size.width * scale, height: full.size.height * scale)
         guard let image = await full.byPreparingThumbnail(ofSize: size) else { return nil }
-        cache.setObject(image, forKey: key)
+        cache.setObject(image, forKey: key, cost: Int(size.width * size.height) * 4)
         return image
     }
 

@@ -4,7 +4,7 @@
 
 An iPhone music player for FLAC files on your own [Navidrome](https://www.navidrome.org) server. It also plays files stored on the phone, for when the server is off.
 
-I wanted to see what I was listening to, so the player shows the format, bit depth and sample rate under the seek bar (`FLAC · 24-bit · 48 kHz`). Below that is the rate the phone is really outputting, which can be different.
+I wanted to see what I was listening to, so the player shows the format, bit depth and sample rate under the seek bar (`FLAC · 24-bit · 48 kHz`). If the phone converts the song to another rate for your headphones or speaker, that shows below it.
 
 Files are streamed as they are and never transcoded. You can download songs or whole albums, or import your own from the Files app. The queue, shuffle, repeat, AirPlay and lock screen controls are there too, and Peebuz remembers the queue and your place in it.
 
@@ -13,6 +13,15 @@ Favorites sync with Navidrome. Songs you play for half their length, or four min
 Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in the library menu.
 
 Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
+
+The Soulseek tab searches the [Soulseek](https://www.slsknet.org) network and puts the best quality first. Downloads go into your library. Hold a result to open its folder, or everything that person shares.
+
+A few things to know about it:
+
+- Soulseek sends your password unencrypted, so use one you don't use anywhere else. People you connect to can see your IP address.
+- Sharing is off until you turn it on. It then shares every song stored on the phone while Peebuz is running. Others can browse and download them, but their searches won't find them yet.
+- Transfers can stop when you leave the app, and they fail if both sides are behind a router that blocks incoming connections.
+- Only download and share music you have the right to.
 
 There are no playlists yet, and no CarPlay app. This is a personal project, and it has had little testing outside the iOS simulator, and only with a small library.
 

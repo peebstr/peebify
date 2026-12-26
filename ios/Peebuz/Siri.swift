@@ -12,7 +12,7 @@ struct SpokenRequest {
         await library.wake()
         let tracks = library.tracks(spoken: words)
         guard !tracks.isEmpty else { throw Problem(text: words.isEmpty ? "Your library is empty." : "I couldn't find that in Peebuz.") }
-        if words.isEmpty, player.current != nil {
+        if words.isEmpty, let current = player.current, library.isPlayable(current) {
             player.resume()
         } else {
             let start = tracks.firstIndex(where: library.isPlayable) ?? 0
@@ -34,7 +34,7 @@ struct PlayMusicIntent: AudioPlaybackIntent {
     )
     static let authenticationPolicy = IntentAuthenticationPolicy.alwaysAllowed
 
-    @Parameter(title: "Music", description: "A song, album or artist name. Leave it out when none was named.")
+    @Parameter(title: "Music", description: "A song, album or artist name, or favorites. Leave it out when none was named.")
     var music: String?
 
     @Dependency private var request: SpokenRequest

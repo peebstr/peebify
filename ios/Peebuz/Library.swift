@@ -8,27 +8,96 @@ final class Library {
     private(set) var albums: [Album] = []
     private(set) var isSyncing = false
     private(set) var isOnline = false
+    private(set) var favorites = UserDefaults.standard.value(Set<String>.self, for: "favorites") ?? [] {
+        didSet { UserDefaults.standard.save(favorites, for: "favorites") }
+    }
+    private(set) var history: [Played] = []
     var message: String?
 
     let downloads = Downloads()
 
     private var remote: [Track] = []
     private var imported: [Track] = []
-    private var copies: [String: String] = [:]
+    private var copies: [String: Track] = [:]
+    @ObservationIgnored private var isSending = false
+    @ObservationIgnored private var outbox = UserDefaults.standard.value(Outbox.self, for: "outbox") ?? Outbox() {
+        didSet { UserDefaults.standard.save(outbox, for: "outbox") }
+    }
 
     init() {
         if let data = try? Data(contentsOf: Storage.library), let saved = try? JSONDecoder().decode([Track].self, from: data) {
             remote = saved
             merge()
         }
+        if let data = try? Data(contentsOf: Storage.history), let saved = try? JSONDecoder().decode([Played].self, from: data) {
+            history = saved
+        }
     }
 
     func localFile(_ track: Track) -> URL? {
-        if let path = track.importedPath ?? copies[track.id] { return Storage.imports.appending(path: path) }
+        if let path = track.importedPath ?? copies[track.id]?.importedPath { return Storage.imports.appending(path: path) }
         return downloads.file(track)
     }
 
+    /// An imported copy can have another format than the server's file.
+    func asPlayed(_ track: Track) -> Track {
+        guard let copy = copies[track.id] else { return track }
+        var played = track
+        (played.format, played.bitDepth, played.sampleRate, played.bitRate) = (copy.format, copy.bitDepth, copy.sampleRate, copy.bitRate)
+        return played
+    }
+
     func isPlayable(_ track: Track) -> Bool { localFile(track) != nil || isOnline }
+
+    var favoriteTracks: [Track] { tracks.filter { favorites.contains($0.id) } }
+
+    func toggleFavorite(_ track: Track) {
+        let isOn = favorites.insert(track.id).inserted
+        if !isOn { favorites.remove(track.id) }
+        guard !Track.isImported(track.id) else { return }
+        outbox.favorites[track.id] = isOn
+        Task { await send() }
+    }
+
+    func played(_ track: Track, since start: Date) {
+        let updated = Played.adding(track, at: start, to: history)
+        if updated != history { saveHistory(updated) }
+        guard server != nil, !Track.isImported(track.id) else { return }
+        outbox.plays.append(.init(id: track.id, start: start))
+        Task { await send() }
+    }
+
+    /// Whatever fails stays in the outbox for the next try.
+    private func send() async {
+        guard !isSending else { return }
+        isSending = true
+        defer { isSending = false }
+        while let server, !outbox.isEmpty {
+            do {
+                if let (id, isOn) = outbox.favorites.first {
+                    do { try await server.setFavorite(id, isOn) } catch Server.Failure.missing {}
+                    guard server == self.server else { continue }
+                    if outbox.favorites[id] == isOn { outbox.favorites[id] = nil }
+                } else if let play = outbox.plays.first {
+                    do { try await server.report(play) } catch Server.Failure.missing {}
+                    guard server == self.server else { continue }
+                    outbox.plays.removeFirst()
+                }
+            } catch { return }
+        }
+    }
+
+    private func saveHistory(_ new: [Played]) {
+        history = new
+        do { try JSONEncoder().encode(new).write(to: Storage.history, options: .atomic) }
+        catch { message = "Couldn't save the history: \(error.localizedDescription)" }
+    }
+
+    private func forgetAccount() {
+        saveHistory(history.filter { Track.isImported($0.track.id) })
+        outbox = Outbox()
+        favorites = favorites.filter(Track.isImported)
+    }
 
     func refresh() async {
         imported = await Task.detached { await Importer.scan() }.value
@@ -56,6 +125,10 @@ final class Library {
             guard server == self.server else { return }
             isOnline = true
             replaceRemote(with: fresh)
+            await send()
+            let starred = try await server.favorites()
+            guard server == self.server else { return }
+            favorites = outbox.merged(server: starred, local: favorites)
         } catch is CancellationError {
         } catch let error as Server.Failure {
             isOnline = false
@@ -75,6 +148,7 @@ final class Library {
         try await new.ping()
         try new.save()
         if new.url != server?.url { downloads.cancelAll() }
+        if let server, new.url != server.url || new.user != server.user { forgetAccount() }
         server = new
         isOnline = true
         Task { await sync() }
@@ -82,6 +156,7 @@ final class Library {
 
     func signOut() {
         Server.forget()
+        forgetAccount()
         downloads.cancelAll()
         server = nil
         isOnline = false
@@ -110,6 +185,7 @@ final class Library {
     func tracks(spoken: String) -> [Track] {
         let words = Self.meaningful(spoken)
         guard !words.isEmpty else { return tracks }
+        if ["favorites", "favourites", "favorite", "favourite"].contains(words.lowercased()), !favorites.isEmpty { return favoriteTracks }
         let found = search(spoken)
         let matches = Album.group(found.isEmpty ? search(words) : found).flatMap(\.tracks)
         let isTitle = { (track: Track) in track.title.localizedStandardCompare(words) == .orderedSame }
@@ -137,12 +213,12 @@ final class Library {
         albums = Album.group(tracks)
     }
 
-    nonisolated static func merge(remote: [Track], imported: [Track]) -> (tracks: [Track], copies: [String: String]) {
+    nonisolated static func merge(remote: [Track], imported: [Track]) -> (tracks: [Track], copies: [String: Track]) {
         let byKey = Dictionary(remote.map { ($0.matchKey, $0.id) }, uniquingKeysWith: { first, _ in first })
-        var copies: [String: String] = [:]
+        var copies: [String: Track] = [:]
         var extra: [Track] = []
         for track in imported {
-            if let id = byKey[track.matchKey], copies[id] == nil { copies[id] = track.importedPath } else { extra.append(track) }
+            if let id = byKey[track.matchKey], copies[id] == nil { copies[id] = track } else { extra.append(track) }
         }
         return (remote + extra, copies)
     }

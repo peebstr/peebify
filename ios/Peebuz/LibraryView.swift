@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
-    enum Section: String, CaseIterable { case albums = "Albums", artists = "Artists", songs = "Songs" }
+    enum Section: String, CaseIterable { case albums = "Albums", artists = "Artists", songs = "Songs", favorites = "Favorites" }
 
     @Environment(Library.self) private var library
     @AppStorage("section") private var section = Section.albums
@@ -52,6 +52,7 @@ struct LibraryView: View {
                 case .albums: AlbumGrid(albums: albums)
                 case .artists: artists
                 case .songs: songs
+                case .favorites: favorites
                 }
             }
             .padding(.horizontal)
@@ -81,6 +82,15 @@ struct LibraryView: View {
     private var songs: some View {
         let shown = albums.flatMap(\.tracks).filter { !onPhoneOnly || library.localFile($0) != nil }
         return LazyVStack(spacing: 14) { TrackRows(tracks: shown, showsCover: true) }
+    }
+
+    @ViewBuilder private var favorites: some View {
+        let shown = library.favoriteTracks.filter { !onPhoneOnly || library.localFile($0) != nil }
+        if shown.isEmpty {
+            ContentUnavailableView("No favorites here", systemImage: "heart", description: Text("Tap the heart in the player to add a song."))
+        } else {
+            LazyVStack(spacing: 14) { TrackRows(tracks: shown, showsCover: true) }
+        }
     }
 
     private var empty: some View {

@@ -6,13 +6,15 @@ An iPhone music player for FLAC files on your own [Navidrome](https://www.navidr
 
 I wanted to see what I was listening to, so the player shows the format, bit depth and sample rate under the seek bar (`FLAC · 24-bit · 48 kHz`). Below that is the rate the phone is really outputting, which can be different.
 
-Files are streamed as they are and never transcoded. You can download songs or whole albums, or import your own from the Files app. The queue, shuffle, repeat, AirPlay and lock screen controls are there too.
+Files are streamed as they are and never transcoded. You can download songs or whole albums, or import your own from the Files app. The queue, shuffle, repeat, AirPlay and lock screen controls are there too, and Peebuz remembers the queue and your place in it.
+
+Favorites sync with Navidrome. Songs you play for half their length, or four minutes, are added to your play counts there and to the history next to the queue. Anything you play or favorite while the server is off is sent later.
 
 Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in the library menu.
 
-Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist.
+Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
 
-There are no playlists or favorites yet, and no CarPlay app. This is a personal project, and so far it has only been tested in the iOS simulator with a small library.
+There are no playlists yet, and no CarPlay app. This is a personal project, and it has had little testing outside the iOS simulator, and only with a small library.
 
 ## Install
 

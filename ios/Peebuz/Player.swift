@@ -5,7 +5,10 @@ import Observation
 
 @MainActor @Observable
 final class Player {
-    enum Repeat { case off, all, one }
+    enum Repeat: String, Codable { case off, all, one }
+
+    private struct SavedQueue: Codable { let queue, ordered: [Track] }
+    private struct Place: Codable { let id: String; let index: Int; let time: Double; let isShuffled: Bool; let repeats: Repeat }
 
     private(set) var queue: [Track] = []
     private(set) var index = 0
@@ -24,10 +27,19 @@ final class Player {
     @ObservationIgnored private var upcoming: (item: AVPlayerItem, index: Int)?
     @ObservationIgnored private var ordered: [Track] = []
     @ObservationIgnored private var observers: Set<AnyCancellable> = []
+    /// Where a seek or a restored song is heading. It counts as the current time until the audio gets there.
+    @ObservationIgnored private var target: Double?
+    @ObservationIgnored private var seeks = 0
+    @ObservationIgnored private var heard = (seconds: 0.0, last: 0.0, since: Date.now, isReported: false)
     @ObservationIgnored private var itemObserver: AnyCancellable?
 
     init(library: Library) {
         self.library = library
+        restore()
+        // The player lives as long as the app, so the observer is never removed.
+        _ = av.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 1), queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
         av.publisher(for: \.currentItem).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.itemChanged() }.store(in: &observers)
         av.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main)
@@ -55,6 +67,7 @@ final class Player {
             return
         }
         load(first)
+        saveQueue()
         if !bySiri, #available(iOS 27.0, *) { donatePlay(tracks[start], shuffled: shuffled) }
     }
 
@@ -64,7 +77,7 @@ final class Player {
 
     func resume() {
         guard current != nil else { return }
-        guard let item = av.currentItem, item.status != .failed else { return load(index) }
+        guard let item = av.currentItem, item.status != .failed else { return load(index, at: target) }
         activateSession()
         av.play()
     }
@@ -82,6 +95,7 @@ final class Player {
     }
 
     var time: Double {
+        if let target { return target }
         let seconds = av.currentTime().seconds
         return seconds.isFinite ? max(0, seconds) : 0
     }
@@ -92,9 +106,20 @@ final class Player {
     }
 
     func seek(to seconds: Double) {
-        let target = CMTime(seconds: min(max(0, seconds), duration), preferredTimescale: 1000)
-        av.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in self?.publishState() }
+        guard current != nil else { return }
+        let goal = min(max(0, seconds), duration)
+        target = goal
+        publishState()
+        guard let item = av.currentItem else { return }
+        seeks += 1
+        let seek = seeks
+        item.seek(to: CMTime(seconds: goal, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                // A newer seek or song has its own target.
+                guard let self, seek == self.seeks, item.status == .readyToPlay else { return }
+                self.target = nil
+                self.publishState()
+            }
         }
     }
 
@@ -110,11 +135,12 @@ final class Player {
             queue = ordered
             index = queue.firstIndex(of: current) ?? 0
         }
-        prepareNext()
+        queueChanged()
     }
 
     func cycleRepeat() {
         repeats = switch repeats { case .off: .all; case .all: .one; case .one: .off }
+        savePlace()
         prepareNext()
     }
 
@@ -125,7 +151,7 @@ final class Player {
         guard current != nil else { return play(tracks) }
         queue.insert(contentsOf: tracks, at: position)
         if isShuffled { ordered += tracks } else { ordered = queue }
-        prepareNext()
+        queueChanged()
     }
 
     func remove(at positions: IndexSet) {
@@ -135,7 +161,7 @@ final class Player {
             if isShuffled, let old = ordered.firstIndex(of: track) { ordered.remove(at: old) }
         }
         if !isShuffled { ordered = queue }
-        prepareNext()
+        queueChanged()
     }
 
     /// Offsets count from the track after the current one.
@@ -147,27 +173,73 @@ final class Player {
         rest.insert(contentsOf: moved, at: destination)
         queue.replaceSubrange((index + 1)..., with: rest)
         if !isShuffled { ordered = queue }
+        queueChanged()
+    }
+
+    private func queueChanged() {
+        saveQueue()
         prepareNext()
     }
 
-    private func load(_ position: Int) {
+    private func saveQueue() {
+        do { try JSONEncoder().encode(SavedQueue(queue: queue, ordered: ordered)).write(to: Storage.queue, options: .atomic) }
+        catch { failure = "Couldn't save the queue: \(error.localizedDescription)" }
+        savePlace()
+    }
+
+    private func savePlace() {
+        guard let current else { return }
+        UserDefaults.standard.save(Place(id: current.id, index: index, time: time, isShuffled: isShuffled, repeats: repeats), for: "place")
+    }
+
+    private func restore() {
+        guard let data = try? Data(contentsOf: Storage.queue), let saved = try? JSONDecoder().decode(SavedQueue.self, from: data),
+              let place = UserDefaults.standard.value(Place.self, for: "place") else { return }
+        // The queue and the place are saved separately, so they can disagree.
+        let isSame = saved.queue.indices.contains(place.index) && saved.queue[place.index].id == place.id
+        guard let position = isSame ? place.index : saved.queue.firstIndex(where: { $0.id == place.id }) else { return }
+        (queue, ordered, index) = (saved.queue, saved.ordered, position)
+        (isShuffled, repeats, target) = (place.isShuffled, place.repeats, place.time)
+    }
+
+    private func tick() {
+        guard let current, isPlaying, target == nil else { return }
+        let step = time - heard.last
+        heard.last = time
+        // Seeking doesn't count as listening.
+        if step > 0, step < 2 { heard.seconds += step }
+        if Int(time) % 10 == 0 { savePlace() }
+        guard !heard.isReported, heard.seconds >= Self.countsAsPlayed(duration) else { return }
+        heard.isReported = true
+        library.played(current, since: heard.since)
+    }
+
+    /// Last.fm's rule: half the song, or four minutes.
+    nonisolated static func countsAsPlayed(_ duration: Double) -> Double { duration > 0 ? min(duration / 2, 240) : 240 }
+
+    private func load(_ position: Int, at start: Double? = nil) {
         index = position
+        seeks += 1
+        target = start
         failure = nil
         upcoming = nil
         av.removeAllItems()
         guard let item = item(for: queue[position]) else { return failed(nil) }
         activateSession()
+        if let start { item.seek(to: CMTime(seconds: start, preferredTimescale: 1000), completionHandler: nil) }
         av.insert(item, after: nil)
         started(item)
         av.play()
     }
 
     private func started(_ item: AVPlayerItem) {
+        heard = (0, target ?? 0, .now, false)
         itemObserver = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] status in
             guard let self, let item, item === av.currentItem else { return }
+            if status == .readyToPlay { target = nil }
             if status == .failed { failed(item.error) } else { publishState() }
         }
-        if let rate = current?.sampleRate, rate > 0 {
+        if let rate = current.map(library.asPlayed)?.sampleRate, rate > 0 {
             try? AVAudioSession.sharedInstance().setPreferredSampleRate(Double(rate))
         }
         readOutput()
@@ -202,6 +274,8 @@ final class Player {
         guard let upcoming, upcoming.item === av.currentItem else { return }
         index = upcoming.index
         self.upcoming = nil
+        seeks += 1
+        target = nil
         started(upcoming.item)
     }
 
@@ -278,6 +352,7 @@ final class Player {
     }
 
     private func publishState() {
+        savePlace()
         guard MPNowPlayingInfoCenter.default().nowPlayingInfo != nil else { return }
         MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyPlaybackDuration] = duration
         MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] = time

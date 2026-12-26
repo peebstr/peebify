@@ -1,3 +1,5 @@
+import AVFoundation
+import MediaPlayer
 import XCTest
 @testable import Peebuz
 
@@ -64,7 +66,7 @@ final class PeebuzTests: XCTestCase {
             imported: [track("i1", path: "a.flac"), track("i2", title: "Only here", path: "b.flac")]
         )
         XCTAssertEqual(merged.tracks.map(\.id), ["1", "2", "i2"])
-        XCTAssertEqual(merged.copies, ["1": "a.flac"])
+        XCTAssertEqual(merged.copies.mapValues(\.importedPath), ["1": "a.flac"])
     }
 
     func testDecodesANavidromeSong() throws {
@@ -136,5 +138,51 @@ final class PeebuzTests: XCTestCase {
     func testSpokenFiller() {
         XCTAssertEqual(Library.meaningful("some music from Peebuz"), "")
         XCTAssertEqual(Library.meaningful("Karma Police by Radiohead"), "Karma Police Radiohead")
+    }
+
+    func testServerFavoritesKeepUnsentChangesAndImports() {
+        let outbox = Outbox(favorites: ["added": true, "removed": false])
+        XCTAssertEqual(
+            outbox.merged(server: ["kept", "removed"], local: ["added", "gone", "import:a.flac"]),
+            ["kept", "added", "import:a.flac"]
+        )
+    }
+
+    func testCountsAsPlayed() {
+        XCTAssertEqual(Player.countsAsPlayed(200), 100)
+        XCTAssertEqual(Player.countsAsPlayed(3600), 240)
+        XCTAssertEqual(Player.countsAsPlayed(0), 240)
+    }
+
+    func testHistorySkipsTheSameSongTwiceInARow() {
+        var history: [Played] = []
+        for id in ["1", "1", "2", "1"] { history = Played.adding(track(id), at: .now, to: history) }
+        XCTAssertEqual(history.map(\.track.id), ["1", "2", "1"])
+    }
+
+    @MainActor func testSeekingNeverShowsTheOldPosition() async throws {
+        let name = "seek-\(UUID().uuidString).caf"
+        let file = Storage.imports.appending(path: name)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        let silence = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8000 * 60))
+        silence.frameLength = silence.frameCapacity
+        try AVAudioFile(forWriting: file, settings: format.settings).write(from: silence)
+
+        let player = Player(library: Library())
+        player.play([track("import:" + name, path: name)], bySiri: true)
+        for _ in 0..<100 where player.time < 0.5 { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertGreaterThanOrEqual(player.time, 0.5)
+        for goal in [40.0, 10] {
+            player.seek(to: goal)
+            for _ in 0..<50 {
+                let shown = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double ?? -1
+                XCTAssert(goal...goal + 3 ~= player.time, "Player shows \(player.time)")
+                XCTAssert(goal...goal + 3 ~= shown, "Lock screen shows \(shown)")
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertGreaterThan(player.time, goal, "Playback stopped after seeking")
+        }
+        player.toggle()
     }
 }

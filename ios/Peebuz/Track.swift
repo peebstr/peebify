@@ -19,6 +19,8 @@ struct Track: Codable, Hashable, Identifiable {
     var created: Date?
     var importedPath: String?
 
+    static func isImported(_ id: String) -> Bool { id.hasPrefix("import:") }
+
     var quality: String {
         var parts = [format]
         if bitDepth > 0 { parts.append("\(bitDepth)-bit") }
@@ -39,6 +41,16 @@ struct Track: Codable, Hashable, Identifiable {
 
     var matchKey: String {
         [albumArtist, album, title, "\(disc)", "\(number)"].joined(separator: "\u{1F}").lowercased()
+    }
+}
+
+struct Played: Codable, Equatable {
+    let track: Track
+    let start: Date
+
+    /// Newest first. The same song twice in a row is listed once.
+    static func adding(_ track: Track, at start: Date, to history: [Played]) -> [Played] {
+        history.first?.track.id == track.id ? history : Array(([Played(track: track, start: start)] + history).prefix(500))
     }
 }
 

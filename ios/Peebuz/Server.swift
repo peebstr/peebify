@@ -8,10 +8,11 @@ struct Server: Codable, Equatable {
     var password: String
 
     enum Failure: LocalizedError {
-        case rejected(String), unexpected
+        case rejected(String), missing, unexpected
         var errorDescription: String? {
             switch self {
             case .rejected(let message): message
+            case .missing: "The server no longer has this song."
             case .unexpected: "The server sent a reply Peebuz doesn't understand."
             }
         }
@@ -44,6 +45,18 @@ struct Server: Codable, Equatable {
         }
     }
 
+    func favorites() async throws -> Set<String> {
+        Set((try await call("getStarred2").starred2?.song ?? []).map(\.id))
+    }
+
+    func setFavorite(_ id: String, _ isOn: Bool) async throws {
+        _ = try await call(isOn ? "star" : "unstar", ["id": id], timeout: 10)
+    }
+
+    func report(_ play: Outbox.Play) async throws {
+        _ = try await call("scrobble", ["id": play.id, "time": "\(Int(play.start.timeIntervalSince1970 * 1000))"], timeout: 10)
+    }
+
     func cover(_ id: String) async throws -> Data {
         let (data, response) = try await URLSession.shared.data(from: endpoint("getCoverArt", ["id": id, "size": "1000"]))
         guard response.mimeType?.hasPrefix("image/") == true else { throw Failure.unexpected }
@@ -58,6 +71,7 @@ struct Server: Codable, Equatable {
     private func call(_ name: String, _ query: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply.Body {
         let (data, _) = try await URLSession.shared.data(for: URLRequest(url: endpoint(name, query), timeoutInterval: timeout))
         guard let body = try? JSONDecoder.subsonic.decode(Reply.self, from: data).body else { throw Failure.unexpected }
+        if body.error?.code == 70 { throw Failure.missing }
         guard body.status == "ok" else { throw Failure.rejected(body.error?.message ?? "The server refused the request.") }
         return body
     }
@@ -70,9 +84,10 @@ struct Server: Codable, Equatable {
             let status: String
             let error: Problem?
             let searchResult3: Songs?
+            let starred2: Songs?
             let lyricsList: LyricsList?
         }
-        struct Problem: Decodable { let message: String? }
+        struct Problem: Decodable { let code: Int?; let message: String? }
         struct Songs: Decodable { let song: [Song]? }
         struct LyricsList: Decodable { let structuredLyrics: [Text]? }
         struct Text: Decodable {

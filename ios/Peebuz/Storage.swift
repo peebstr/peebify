@@ -5,6 +5,8 @@ enum Storage {
     static let downloads = folder("Downloads")
     static let artwork = folder("Artwork")
     static let lyrics = folder("Lyrics")
+    static let queue = URL.applicationSupportDirectory.appending(path: "queue.json")
+    static let history = URL.applicationSupportDirectory.appending(path: "history.json")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 
     private static func folder(_ name: String) -> URL {

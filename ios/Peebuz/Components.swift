@@ -53,12 +53,15 @@ struct TrackRow: View {
             }
             .lineLimit(1)
             Spacer(minLength: 8)
+            if library.favorites.contains(track.id) {
+                Image(systemName: "heart.fill").font(.mono(.caption2)).foregroundStyle(.secondary).accessibilityLabel("Favorite")
+            }
             if library.downloads.isActive(track) {
                 ProgressView().controlSize(.mini)
             } else if library.localFile(track) != nil {
                 Image(systemName: "iphone").font(.mono(.caption2)).foregroundStyle(.secondary).accessibilityLabel("On this iPhone")
             }
-            Badge(text: track.badge)
+            Badge(text: library.asPlayed(track).badge)
         }
         .contentShape(.rect)
         .opacity(library.isPlayable(track) ? 1 : 0.4)
@@ -77,6 +80,10 @@ struct TrackRows: View {
                 .buttonStyle(.plain)
                 .disabled(!library.isPlayable(track))
                 .contextMenu {
+                    let isFavorite = library.favorites.contains(track.id)
+                    Button(isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: isFavorite ? "heart.slash" : "heart") {
+                        library.toggleFavorite(track)
+                    }
                     Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }
                     Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }
                     if library.downloads.file(track) != nil {

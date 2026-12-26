@@ -2,6 +2,7 @@ import AVKit
 import SwiftUI
 
 struct MiniPlayer: View {
+    @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     let open: () -> Void
 
@@ -12,7 +13,7 @@ struct MiniPlayer: View {
                     Cover(id: player.current?.coverID, points: 60).frame(width: 32, height: 32).clipShape(.rect(cornerRadius: 6))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(player.current?.title ?? "").font(.mono(.subheadline, .medium))
-                        Text(player.current?.quality ?? "").font(.mono(.caption2)).foregroundStyle(.secondary)
+                        Text(player.current.map(library.asPlayed)?.quality ?? "").font(.mono(.caption2)).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     Spacer(minLength: 0)
@@ -77,12 +78,24 @@ struct PlayerView: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(player.current?.title ?? "").font(.mono(.title2, .bold))
-                Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65))
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(player.current?.title ?? "").font(.mono(.title2, .bold))
+                    Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65))
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let track = player.current {
+                    let isFavorite = library.favorites.contains(track.id)
+                    Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
+                        .font(.mono(.title2))
+                        .frame(width: 44, height: 44)
+                        .contentTransition(.symbolEffect(.replace))
+                        .opacity(isFavorite ? 1 : 0.45)
+                        .accessibilityValue(isFavorite ? "On" : "Off")
+                        .sensoryFeedback(.selection, trigger: isFavorite)
+                }
             }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
             SeekBar().padding(.top, 16)
             quality.padding(.top, 10)
             transport.padding(.vertical, 14)
@@ -112,7 +125,7 @@ struct PlayerView: View {
         VStack(spacing: 5) {
             if let failure = player.failure {
                 Text(failure).foregroundStyle(.red).multilineTextAlignment(.center)
-            } else if let track = player.current {
+            } else if let track = player.current.map(library.asPlayed) {
                 Button { showsBitRate.toggle() } label: {
                     Text(track.quality + (showsBitRate && track.bitRate > 0 ? " · \(track.bitRate) kbps" : ""))
                         .font(.mono(.footnote, .bold))
@@ -219,30 +232,78 @@ private struct SeekBar: View {
 }
 
 private struct QueueView: View {
+    enum Page: String, CaseIterable { case queue = "Queue", history = "History" }
+
+    @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    @State private var page = Page.queue
 
     var body: some View {
         NavigationStack {
-            List {
-                if let current = player.current {
-                    Section("Playing") { TrackRow(track: current, showsCover: true) }.listRowBackground(Color.clear)
+            Group {
+                switch page {
+                case .queue: queue
+                case .history: history
                 }
-                let start = player.index + 1
-                Section("Up next") {
-                    ForEach(Array(player.queue.enumerated().dropFirst(start)), id: \.offset) { position, track in
-                        Button { player.jump(to: position) } label: { TrackRow(track: track, showsCover: true) }
-                    }
-                    .onDelete { player.remove(at: IndexSet($0.map { $0 + start })) }
-                    .onMove { player.moveUpcoming(from: $0, to: $1) }
-                }
-                .listRowBackground(Color.clear)
             }
             .buttonStyle(.plain)
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .navigationTitle("Queue")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { EditButton() }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("Show", selection: $page) {
+                        ForEach(Page.allCases, id: \.self) { Text($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 200)
+                }
+                if page == .queue { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+            }
+        }
+    }
+
+    private var queue: some View {
+        List {
+            if let current = player.current {
+                Section("Playing") { TrackRow(track: current, showsCover: true) }.listRowBackground(Color.clear)
+            }
+            let start = player.index + 1
+            Section("Up next") {
+                ForEach(Array(player.queue.enumerated().dropFirst(start)), id: \.offset) { position, track in
+                    Button { player.jump(to: position) } label: { TrackRow(track: track, showsCover: true) }
+                }
+                .onDelete { player.remove(at: IndexSet($0.map { $0 + start })) }
+                .onMove { player.moveUpcoming(from: $0, to: $1) }
+            }
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private static func name(of day: Date) -> String {
+        if Calendar.current.isDateInToday(day) { return "Today" }
+        return Calendar.current.isDateInYesterday(day) ? "Yesterday" : day.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    @ViewBuilder private var history: some View {
+        if library.history.isEmpty {
+            ContentUnavailableView("Nothing played yet", systemImage: "clock", description: Text("Songs show up here once you've heard half of them."))
+        } else {
+            let days = Dictionary(grouping: library.history) { Calendar.current.startOfDay(for: $0.start) }.sorted { $0.key > $1.key }
+            List {
+                ForEach(days, id: \.key) { day, plays in
+                    Section {
+                        ForEach(plays, id: \.start) { play in
+                            Button {
+                                player.playNext([play.track])
+                                player.jump(to: player.index + 1)
+                            } label: { TrackRow(track: play.track, showsCover: true) }
+                            .disabled(!library.isPlayable(play.track))
+                        }
+                    } header: { Text(Self.name(of: day)) }
+                }
+                .listRowBackground(Color.clear)
+            }
         }
     }
 }

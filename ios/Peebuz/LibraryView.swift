@@ -8,6 +8,7 @@ struct LibraryView: View {
     @AppStorage("section") private var section = Section.albums
     @AppStorage("newestFirst") private var newestFirst = false
     @AppStorage("onPhoneOnly") private var onPhoneOnly = false
+    @AppStorage(Lyrics.onlineKey) private var onlineLyrics = true
     @State private var showsServer = false
     @State private var showsImporter = false
 
@@ -98,6 +99,7 @@ struct LibraryView: View {
             Menu("Options", systemImage: "ellipsis") {
                 Toggle("On this iPhone", systemImage: "iphone", isOn: $onPhoneOnly)
                 Toggle("Newest first", systemImage: "clock", isOn: $newestFirst)
+                Toggle("Lyrics from LRCLIB", systemImage: "quote.bubble", isOn: $onlineLyrics)
                 Divider()
                 Button("Import files", systemImage: "square.and.arrow.down") { showsImporter = true }
                 Button("Server", systemImage: "server.rack") { showsServer = true }
@@ -204,6 +206,7 @@ struct AlbumView: View {
 
 struct SearchView: View {
     @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
     @State private var text = ""
 
     var body: some View {
@@ -212,6 +215,16 @@ struct SearchView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if text.isEmpty, !library.albums.isEmpty {
+                        Button { player.play(library.tracks, shuffled: true) } label: {
+                            Label("Shuffle everything", systemImage: "shuffle").font(.mono(.headline, .bold))
+                                .frame(maxWidth: .infinity).padding(.vertical, 13)
+                                .frosted(.rect(cornerRadius: 16), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        Text("Recently added").font(.mono(.title2, .bold))
+                        AlbumGrid(albums: Array(library.albums.sorted { $0.created > $1.created }.prefix(10)))
+                    }
                     if !results.isEmpty {
                         AlbumGrid(albums: albums.prefix(4).compactMap { match in library.albums.first { $0.id == match.id } })
                         LazyVStack(spacing: 14) { TrackRows(tracks: results, showsCover: true) }
@@ -220,13 +233,14 @@ struct SearchView: View {
                 .padding()
             }
             .overlay {
-                if text.isEmpty {
+                if text.isEmpty, library.albums.isEmpty {
                     ContentUnavailableView("Search your library", systemImage: "magnifyingglass", description: Text("Songs, albums and artists."))
-                } else if results.isEmpty { ContentUnavailableView.search(text: text) }
+                } else if results.isEmpty, !text.isEmpty { ContentUnavailableView.search(text: text) }
             }
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Search")
             .navigationDestination(for: Album.self) { AlbumView(album: $0) }
-            .searchable(text: $text, prompt: "Songs, albums, artists")
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, albums, artists")
         }
     }
 }

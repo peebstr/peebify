@@ -4,6 +4,7 @@ enum Storage {
     static let imports = URL.documentsDirectory
     static let downloads = folder("Downloads")
     static let artwork = folder("Artwork")
+    static let lyrics = folder("Lyrics")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 
     private static func folder(_ name: String) -> URL {

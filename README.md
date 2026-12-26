@@ -8,7 +8,11 @@ I wanted to see what I was listening to, so the player shows the format, bit dep
 
 Files are streamed as they are and never transcoded. You can download songs or whole albums, or import your own from the Files app. The queue, shuffle, repeat, AirPlay and lock screen controls are there too.
 
-There are no playlists, favorites or lyrics yet. This is a personal project, and so far it has only been tested in the iOS simulator with a small library.
+Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in the library menu.
+
+Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist.
+
+There are no playlists or favorites yet, and no CarPlay app. This is a personal project, and so far it has only been tested in the iOS simulator with a small library.
 
 ## Install
 

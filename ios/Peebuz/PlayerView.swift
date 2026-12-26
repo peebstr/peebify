@@ -36,6 +36,7 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showsQueue = false
     @State private var showsBitRate = false
+    @State private var showsLyrics = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,15 +47,20 @@ struct PlayerView: View {
                 Spacer()
                 Button("Queue", systemImage: "list.bullet") { showsQueue = true }.frame(width: 44, height: 44)
             }
-            Spacer(minLength: 12)
-            Cover(id: player.current?.coverID, points: 400)
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(.rect(cornerRadius: 14))
-                .padding(.horizontal, 12)
-                .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
-                .scaleEffect(player.isPlaying ? 1 : 0.9)
-                .animation(.spring(duration: 0.4), value: player.isPlaying)
-            Spacer(minLength: 20)
+            if showsLyrics {
+                LyricsView().padding(.horizontal, 12).padding(.bottom, 12).transition(.opacity)
+            } else {
+                Spacer(minLength: 12)
+                Cover(id: player.current?.coverID, points: 400)
+                    .aspectRatio(1, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 14))
+                    .padding(.horizontal, 12)
+                    .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
+                    .scaleEffect(player.isPlaying ? 1 : 0.9)
+                    .animation(.spring(duration: 0.4), value: player.isPlaying)
+                    .onTapGesture { toggleLyrics() }
+                Spacer(minLength: 20)
+            }
             controls
         }
         .labelStyle(.iconOnly)
@@ -66,6 +72,8 @@ struct PlayerView: View {
             QueueView().presentationDetents([.medium, .large]).presentationBackground { Style.sheet }
         }
     }
+
+    private func toggleLyrics() { withAnimation(.easeInOut(duration: 0.25)) { showsLyrics.toggle() } }
 
     private var controls: some View {
         VStack(spacing: 0) {
@@ -82,6 +90,10 @@ struct PlayerView: View {
                 Button("Shuffle", systemImage: "shuffle") { player.toggleShuffle() }
                     .opacity(player.isShuffled ? 1 : 0.45)
                     .accessibilityValue(player.isShuffled ? "On" : "Off")
+                Spacer()
+                Button("Lyrics", systemImage: "quote.bubble") { toggleLyrics() }
+                    .opacity(showsLyrics ? 1 : 0.45)
+                    .accessibilityValue(showsLyrics ? "On" : "Off")
                 Spacer()
                 RoutePicker().frame(width: 44, height: 44).accessibilityLabel("Audio output")
                 Spacer()
@@ -146,7 +158,7 @@ struct PlayerView: View {
         Cover(id: player.current?.coverID, points: 60)
             .scaledToFill()
             .blur(radius: 70, opaque: true)
-            .opacity(0.4)
+            .opacity(player.current?.coverID == nil ? 0 : 0.4)
             .mask(LinearGradient(stops: [
                 .init(color: .clear, location: 0.05), .init(color: .white, location: 0.35),
                 .init(color: .white, location: 0.55), .init(color: .clear, location: 0.85),

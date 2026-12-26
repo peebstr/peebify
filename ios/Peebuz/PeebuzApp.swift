@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 @main
@@ -10,7 +11,9 @@ struct PeebuzApp: App {
         Style.apply()
         let library = Library()
         _library = State(initialValue: library)
-        _player = State(initialValue: Player(library: library))
+        let player = Player(library: library)
+        _player = State(initialValue: player)
+        AppDependencyManager.shared.add(dependency: SpokenRequest(library: library, player: player))
     }
 
     var body: some Scene {

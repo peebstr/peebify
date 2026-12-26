@@ -50,6 +50,11 @@ struct Server: Codable, Equatable {
         return data
     }
 
+    func lyrics(_ track: Track) async throws -> Lyrics? {
+        let found = try await call("getLyricsBySongId", ["id": track.id], timeout: 10).lyricsList?.structuredLyrics ?? []
+        return (found.first { $0.synced } ?? found.first)?.asLyrics
+    }
+
     private func call(_ name: String, _ query: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply.Body {
         let (data, _) = try await URLSession.shared.data(for: URLRequest(url: endpoint(name, query), timeoutInterval: timeout))
         guard let body = try? JSONDecoder.subsonic.decode(Reply.self, from: data).body else { throw Failure.unexpected }
@@ -65,9 +70,17 @@ struct Server: Codable, Equatable {
             let status: String
             let error: Problem?
             let searchResult3: Songs?
+            let lyricsList: LyricsList?
         }
         struct Problem: Decodable { let message: String? }
         struct Songs: Decodable { let song: [Song]? }
+        struct LyricsList: Decodable { let structuredLyrics: [Text]? }
+        struct Text: Decodable {
+            struct Line: Decodable { let start: Double?; let value: String }
+            let synced: Bool
+            let offset: Double?
+            let line: [Line]?
+        }
         struct Song: Decodable {
             let id: String
             let title: String
@@ -75,6 +88,15 @@ struct Server: Codable, Equatable {
             let discNumber, track, duration, bitDepth, samplingRate, bitRate: Int?
             let created: Date?
         }
+    }
+}
+
+extension Server.Reply.Text {
+    var asLyrics: Lyrics? {
+        guard let line, !line.isEmpty else { return nil }
+        return Lyrics(lines: line.map { row in
+            Lyrics.Line(time: synced ? max(0, ((row.start ?? 0) - (offset ?? 0)) / 1000) : nil, text: row.value)
+        })
     }
 }
 

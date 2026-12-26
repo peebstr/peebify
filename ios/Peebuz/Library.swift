@@ -36,6 +36,16 @@ final class Library {
         await sync()
     }
 
+    /// Siri can start the app without showing it, which skips the usual refresh.
+    func wake() async {
+        if imported.isEmpty {
+            imported = await Task.detached { await Importer.scan() }.value
+            merge()
+        }
+        if !isOnline { await checkServer() }
+        if tracks.isEmpty { await sync() }
+    }
+
     func sync() async {
         guard let server, !isSyncing else { return }
         isSyncing = true
@@ -94,6 +104,21 @@ final class Library {
             let line = [track.title, track.artist, track.album].joined(separator: " ")
             return words.allSatisfy { line.localizedStandardContains($0) }
         }
+    }
+
+    /// Everything for "some music", otherwise matches with exact titles first and albums in order.
+    func tracks(spoken: String) -> [Track] {
+        let words = Self.meaningful(spoken)
+        guard !words.isEmpty else { return tracks }
+        let found = search(spoken)
+        let matches = Album.group(found.isEmpty ? search(words) : found).flatMap(\.tracks)
+        let isTitle = { (track: Track) in track.title.localizedStandardCompare(words) == .orderedSame }
+        return matches.filter(isTitle) + matches.filter { !isTitle($0) }
+    }
+
+    nonisolated static func meaningful(_ spoken: String) -> String {
+        let filler: Set = ["play", "some", "my", "the", "a", "any", "music", "song", "songs", "album", "by", "from", "in", "on", "peebuz"]
+        return spoken.split(separator: " ").filter { !filler.contains($0.lowercased()) }.joined(separator: " ")
     }
 
     private func replaceRemote(with fresh: [Track]) {

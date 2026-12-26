@@ -96,4 +96,45 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(tracks.first?.number, 1)
         XCTAssertEqual(tracks.first?.importedPath, "Album/1.flac")
     }
+
+    func testReadsLRC() {
+        let lyrics = Lyrics(text: "[ar:A]\r\n[offset:500]\n[00:12.50]<00:12.50>One <00:13.00>two\n[00:05.0][01:05]Chorus\n[00:20.123]\n")
+        XCTAssertEqual(lyrics.lines, [
+            .init(time: 4.5, text: "Chorus"), .init(time: 12, text: "One two"), .init(time: 19.623, text: ""), .init(time: 64.5, text: "Chorus"),
+        ])
+        XCTAssertNil(lyrics.index(at: 4))
+        XCTAssertEqual(lyrics.index(at: 12), 1)
+        XCTAssertEqual(lyrics.index(at: 500), 3)
+    }
+
+    func testReadsPlainLyrics() {
+        let lyrics = Lyrics(text: "[ti:Song]\nOne\n\nTwo\n")
+        XCTAssertEqual(lyrics.lines.map(\.text), ["One", "", "Two"])
+        XCTAssertFalse(lyrics.isSynced)
+        XCTAssertNil(lyrics.index(at: 10))
+    }
+
+    func testLRCLIBMatchNeedsTheSameLength() throws {
+        let json = """
+        [{"duration":264,"plainLyrics":"live","syncedLyrics":"[00:01.00]live"},{"duration":200.4,"plainLyrics":"plain","syncedLyrics":null},
+        {"duration":201,"plainLyrics":"x","syncedLyrics":"[00:01.00]right"}]
+        """
+        let records = try JSONDecoder().decode([LRCLIB.Record].self, from: Data(json.utf8))
+        XCTAssertEqual(LRCLIB.best(records, duration: 200)?.lines.first?.text, "right")
+        XCTAssertNil(LRCLIB.best(records, duration: 230))
+    }
+
+    func testDecodesServerLyrics() throws {
+        let json = """
+        {"subsonic-response":{"status":"ok","lyricsList":{"structuredLyrics":[{"lang":"eng","synced":true,"offset":-100,
+        "line":[{"start":0,"value":"a"},{"start":2000,"value":"b"}]}]}}}
+        """
+        let text = try JSONDecoder.subsonic.decode(Server.Reply.self, from: Data(json.utf8)).body.lyricsList?.structuredLyrics?.first
+        XCTAssertEqual(text?.asLyrics?.lines, [.init(time: 0.1, text: "a"), .init(time: 2.1, text: "b")])
+    }
+
+    func testSpokenFiller() {
+        XCTAssertEqual(Library.meaningful("some music from Peebuz"), "")
+        XCTAssertEqual(Library.meaningful("Karma Police by Radiohead"), "Karma Police Radiohead")
+    }
 }

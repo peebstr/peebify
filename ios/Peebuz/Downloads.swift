@@ -39,6 +39,8 @@ final class Downloads: NSObject {
             task.resume()
             if let cover = track.coverID { Task { await Artwork.data(cover, server: server) } }
         }
+        // One at a time, as LRCLIB asks.
+        Task { for track in tracks { _ = try? await Lyrics.find(track, file: nil, server: server) } }
     }
 
     func remove(_ tracks: [Track]) {

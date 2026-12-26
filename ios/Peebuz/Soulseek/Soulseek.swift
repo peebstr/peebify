@@ -23,6 +23,7 @@ final class Soulseek {
         var state = State.waiting(nil)
         var received: UInt64 = 0
         var date = Date.now
+        var verdict: Inspector.Verdict?
         var id: String { find.id }
         var isActive: Bool { if case .waiting = state { true } else { state == .running } }
     }
@@ -67,6 +68,8 @@ final class Soulseek {
     @ObservationIgnored private var shares = Shares()
     @ObservationIgnored private var token = UInt32.random(in: 1...1_000_000)
     @ObservationIgnored private(set) var searchToken: UInt32 = 0
+    /// The search in progress, sent again after a lost connection.
+    @ObservationIgnored private var question: Packet?
     @ObservationIgnored private var found: [Find] = []
     @ObservationIgnored private var heard = ContinuousClock.now
     private static let enough = 20_000
@@ -96,7 +99,8 @@ final class Soulseek {
 
     func connect() {
         guard let account, status != .online, status != .connecting else { return }
-        disconnect()
+        running?.cancel()
+        dropConnections()
         running = Task {
             var pause = 2.0
             while !Task.isCancelled {
@@ -124,6 +128,7 @@ final class Soulseek {
         running?.cancel()
         running = nil
         dropConnections()
+        stopSearching()
         status = .off
     }
 
@@ -140,7 +145,6 @@ final class Soulseek {
         expected = [:]
         uploads = []
         callers = []
-        isSearching = false
         let closed = Link.Closed()
         addresses.failAll(closed)
         pierced.failAll(closed)
@@ -179,6 +183,7 @@ final class Soulseek {
                 online.add(UInt32(2))
                 try await link.send(online.framed)
                 status = .online
+                if let question { tell(question) }
                 await updateShares()
             } else {
                 // One odd message shouldn't end the session.
@@ -521,30 +526,39 @@ final class Soulseek {
 
     func search(_ text: String) async {
         let words = text.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty, status == .online else { return }
+        guard !words.isEmpty, account != nil else { return }
         let mine = nextToken()
         searchToken = mine
         (finds, found, callers, isSearching) = ([], [], [], true)
         var packet = Packet(26)
         packet.add(mine)
         packet.add(words)
-        tell(packet)
-        var ranked = 0
+        question = packet
+        if status == .online { tell(packet) } else { connect() }
+        var (ranked, online, offline) = (0, 0, 0)
         heard = .now
-        let started = ContinuousClock.now
         // Answers to an earlier search can hold these up, so listen until it goes quiet.
-        while ContinuousClock.now - started < .seconds(60), ContinuousClock.now - heard < .seconds(15), found.count < Self.enough {
+        while online < 60, offline < 60, ContinuousClock.now - heard < .seconds(15), found.count < Self.enough {
             try? await Task.sleep(for: .seconds(1))
-            guard searchToken == mine else { return }
+            guard searchToken == mine, isSearching else { return }
+            if status == .online {
+                online += 1
+            } else {
+                offline += 1
+                heard = .now
+            }
             if found.count != ranked {
                 ranked = found.count
                 finds = await Self.rank(found)
             }
         }
-        if searchToken == mine {
-            isSearching = false
-            callers = []
-        }
+        if searchToken == mine { stopSearching() }
+    }
+
+    private func stopSearching() {
+        question = nil
+        isSearching = false
+        callers = []
     }
 
     @concurrent private static func rank(_ finds: [Find]) async -> [Find] { Array(Find.ranked(finds).prefix(2000)) }
@@ -574,16 +588,23 @@ final class Soulseek {
 
     private static func savedDownloads() -> [Download] {
         guard let data = try? Data(contentsOf: Storage.soulseek), var saved = try? JSONDecoder().decode([Download].self, from: data) else { return [] }
-        for index in saved.indices {
-            let file = Storage.imports.appending(path: saved[index].find.safePath)
-            if saved[index].isActive {
-                saved[index].state = .failed("Interrupted")
-            } else if saved[index].state == .done, !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
-                saved[index].state = .failed("No longer on this iPhone")
-            }
-        }
-        return saved
+        for index in saved.indices where saved[index].isActive { saved[index].state = .failed("Interrupted") }
+        return checked(saved)
     }
+
+    private static func checked(_ downloads: [Download]) -> [Download] {
+        downloads.map { download in
+            let file = Storage.imports.appending(path: download.find.safePath)
+            guard download.state == .done, !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return download }
+            var missing = download
+            missing.state = .failed("No longer on this iPhone")
+            missing.verdict = nil
+            return missing
+        }
+    }
+
+    /// After songs were deleted.
+    func checkFiles() { downloads = Self.checked(downloads) }
 
     private func saveDownloads() {
         try? JSONEncoder().encode(downloads).write(to: Storage.soulseek, options: .atomic)
@@ -634,6 +655,13 @@ final class Soulseek {
                 try FileManager.default.moveItem(at: Self.partial(find), to: target)
             }
             update(user, find.path) { $0.state = .done }
+            if find.isLossless {
+                Task {
+                    guard let verdict = try? await Inspector.check(target) else { return }
+                    update(user, find.path) { $0.verdict = verdict }
+                    saveDownloads()
+                }
+            }
             await library.rescan()
             await updateShares()
         } catch {

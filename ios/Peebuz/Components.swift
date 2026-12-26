@@ -73,6 +73,7 @@ struct TrackRows: View {
     @Environment(Player.self) private var player
     let tracks: [Track]
     let showsCover: Bool
+    @State private var editing: Track?
 
     var body: some View {
         ForEach(Array(tracks.enumerated()), id: \.element.id) { position, track in
@@ -86,12 +87,17 @@ struct TrackRows: View {
                     }
                     Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }
                     Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }
+                    if library.localFile(track) != nil, library.asPlayed(track).bitDepth > 0 {
+                        Button("Check quality", systemImage: "waveform") { Task { await library.checkQuality(track) } }
+                    }
+                    if track.importedPath != nil { Button("Edit details", systemImage: "pencil") { editing = track } }
                     if library.downloads.file(track) != nil {
                         Button("Remove download", systemImage: "trash", role: .destructive) { library.downloads.remove([track]) }
                     } else if library.localFile(track) == nil, let server = library.server {
                         Button("Download", systemImage: "arrow.down") { library.downloads.start([track], from: server) }
                     }
                 }
+                .sheet(item: Binding { editing?.id == track.id ? editing : nil } set: { editing = $0 }) { EditView(track: $0) }
         }
     }
 }

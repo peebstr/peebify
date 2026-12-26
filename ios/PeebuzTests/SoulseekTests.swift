@@ -12,6 +12,9 @@ private final class FakeServer {
     /// Pretends direct connections to these users fail, by giving out a dead port.
     var unreachable: Set<String> = []
     private(set) var callbacks = 0
+    private(set) var searches: [String] = []
+
+    func drop(_ user: String) { users.removeValue(forKey: user)?.link.close() }
 
     func start() async throws -> UInt16 {
         let listener = try NWListener(using: .tcp)
@@ -68,6 +71,9 @@ private final class FakeServer {
                 call.add(token)
                 call.add(false)
                 try await users[other]?.link.send(call.framed)
+            case 26:
+                _ = try message.u32()
+                searches.append(try message.string())
             case 35: counts[user] = (try message.u32(), try message.u32())
             default: break
             }
@@ -180,6 +186,24 @@ final class SoulseekTests: XCTestCase {
         taker.download(Find(user: "sharer", path: "Music\\private.flac", size: 1))
         try await until("they connect back and answer") { taker.downloads.first?.state == .failed("File not shared.") }
         XCTAssertEqual(server.callbacks, 1)
+    }
+
+    func testASearchSurvivesConnectingAndDrops() async throws {
+        let server = FakeServer()
+        UserDefaults.standard.set("127.0.0.1:\(try await server.start())", forKey: "soulseekServer")
+        let client = Soulseek(library: Library())
+        defer { client.disconnect() }
+        client.signIn(.init(user: "taker", password: "right"))
+        XCTAssertNotEqual(client.status, .online)
+        let searching = Task { await client.search("anything") }
+        try await until("the search is sent once connected") { server.searches == ["anything"] }
+        try await until("signed in") { client.status == .online }
+        server.drop("taker")
+        try await until("the search is sent again") { server.searches == ["anything", "anything"] }
+        XCTAssertTrue(client.isSearching)
+        client.disconnect()
+        XCTAssertFalse(client.isSearching)
+        searching.cancel()
     }
 
     func testCollectsSearchResults() async throws {

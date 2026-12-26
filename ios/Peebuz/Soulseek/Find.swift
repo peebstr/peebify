@@ -28,6 +28,33 @@ struct Find: Identifiable, Hashable, Codable {
         return bitRate > 0 ? "\(format) \(bitRate)" : format
     }
 
+    /// Recorded from a record. "LP" alone can be part of an album's name.
+    var isVinyl: Bool {
+        let words = path.lowercased().split { !$0.isLetter }
+        return words.contains("vinyl") || words.contains("needledrop") || (sampleRate > 48000 && words.contains("lp"))
+    }
+
+    /// Letters and digits only, without guests, so different spellings match.
+    static func plain(_ text: String) -> String {
+        let base = text.replacing(/[\(\[]?\b(feat|ft)\b.*/.ignoresCase(), with: "")
+        return String(String.UnicodeScalarView(base.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).unicodeScalars
+            .filter(CharacterSet.alphanumerics.contains)))
+    }
+
+    /// What the song may be called, going by the file's name.
+    var titles: [String] {
+        let base = (name as NSString).deletingPathExtension
+        let last = base.components(separatedBy: " - ").last ?? base
+        return [base, last].flatMap { [$0, $0.replacing(/^\d{1,3}([-.]\d{1,2})?[\s\-._]+/, with: "")] }.map(Self.plain).filter { !$0.isEmpty }
+    }
+
+    func isBetter(than track: Track) -> Bool {
+        let theirs = isLossless ? (1, bitDepth, sampleRate) : (0, bitRate, 0)
+        let isOwnLossless = track.bitDepth > 0
+        let own = isOwnLossless ? (1, track.bitDepth, track.sampleRate) : (0, track.bitRate, 0)
+        return (isLossless ? bitDepth > 0 : bitRate > 0) && theirs > own
+    }
+
     /// Best quality first, then the larger file, then whoever can send it now.
     static func ranked(_ finds: [Find]) -> [Find] {
         func score(_ find: Find) -> (Int, Int, Int, UInt64) {

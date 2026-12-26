@@ -12,9 +12,13 @@ Favorites sync with Navidrome. Songs you play for half their length, or four min
 
 Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in the library menu.
 
+Hold an imported song to correct its title, artist, album or cover, by hand or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title and artist there. The corrections stay in Peebuz, and the file isn't changed. Storage, in the library menu, lists the songs on the phone by size so you can delete some.
+
 Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
 
 The Soulseek tab searches the [Soulseek](https://www.slsknet.org) network and puts the best quality first. Downloads go into your library. Hold a result to open its folder, or everything that person shares.
+
+Results you already own are marked, and so are copies better than yours. After a lossless download, Peebuz looks at the sound and tells you if the file was probably made from an MP3 or a lower sample rate. It's a hint: it can miss fakes, 320 kbps MP3s above all, and it can be wrong.
 
 A few things to know about it:
 

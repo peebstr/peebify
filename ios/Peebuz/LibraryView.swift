@@ -10,6 +10,7 @@ struct LibraryView: View {
     @AppStorage("onPhoneOnly") private var onPhoneOnly = false
     @AppStorage(Lyrics.onlineKey) private var onlineLyrics = true
     @State private var showsServer = false
+    @State private var showsStorage = false
     @State private var showsImporter = false
 
     var body: some View {
@@ -23,6 +24,7 @@ struct LibraryView: View {
             .toolbar { toolbar }
             .refreshable { await library.refresh(force: true) }
             .sheet(isPresented: $showsServer) { ServerView() }
+            .sheet(isPresented: $showsStorage) { StorageView() }
             .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { result in
                 switch result {
                 case .success(let urls): Task { await library.importFiles(urls) }
@@ -113,6 +115,7 @@ struct LibraryView: View {
                 Divider()
                 Button("Import files", systemImage: "square.and.arrow.down") { showsImporter = true }
                 Button("Server", systemImage: "server.rack") { showsServer = true }
+                Button("Storage", systemImage: "internaldrive") { showsStorage = true }
             }
         }
     }

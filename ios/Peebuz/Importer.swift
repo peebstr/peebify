@@ -55,7 +55,7 @@ enum Importer {
         track.created = try? file.resourceValues(forKeys: [.creationDateKey]).creationDate
         let picture = if let flac = FLACFile(url: file) { fill(&track, from: flac) } else { await fill(&track, from: file) }
         if track.albumArtist.isEmpty { track.albumArtist = track.artist }
-        track.albumID = "import:" + [track.albumArtist, track.album].joined(separator: "\u{1F}").lowercased()
+        track.albumID = Track.importedAlbumID(artist: track.albumArtist, album: track.album)
         if track.duration > 0, track.bitRate == 0, let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize {
             track.bitRate = Int(Double(size) * 8 / track.duration / 1000)
         }

@@ -9,6 +9,7 @@ enum Storage {
     static let queue = URL.applicationSupportDirectory.appending(path: "queue.json")
     static let history = URL.applicationSupportDirectory.appending(path: "history.json")
     static let soulseek = URL.applicationSupportDirectory.appending(path: "soulseek.json")
+    static let edits = URL.applicationSupportDirectory.appending(path: "edits.json")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 
     private static func folder(_ name: String) -> URL {
@@ -22,6 +23,37 @@ enum Storage {
 
     static func artworkFile(_ coverID: String) -> URL {
         artwork.appending(path: coverID.replacing("/", with: "_"))
+    }
+}
+
+extension Storage {
+    struct Usage {
+        struct Song: Identifiable {
+            let track: Track
+            let size: Int
+            var id: String { track.id }
+        }
+        var imported = 0, downloaded = 0, covers = 0, unfinished = 0, free = 0
+        var songs: [Song] = []
+    }
+
+    @concurrent static func usage(_ files: [(Track, URL)]) async -> Usage {
+        func size(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
+        func total(_ folder: URL) -> Int {
+            let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+            return (files?.allObjects as? [URL] ?? []).reduce(0) { $0 + size($1) }
+        }
+        let free = try? imports.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        return Usage(
+            imported: total(imports), downloaded: total(downloads), covers: total(artwork), unfinished: total(incoming), free: Int(free ?? 0),
+            songs: files.map { .init(track: $0, size: size($1)) }.sorted { $0.size > $1.size }
+        )
+    }
+
+    static func clearIncoming() {
+        for file in (try? FileManager.default.contentsOfDirectory(at: incoming, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 }
 

@@ -90,7 +90,7 @@ struct SoulseekView: View {
                 Spacer()
                 if soulseek.isSearching { ProgressView() }
             }
-            if soulseek.finds.isEmpty, !soulseek.isSearching {
+            if soulseek.finds.isEmpty, !soulseek.isSearching, soulseek.status == .online {
                 Text("Nothing found. Soulseek's server ignores searches for some artists without saying so.")
                     .font(.mono(.footnote)).foregroundStyle(.secondary)
             }
@@ -213,6 +213,7 @@ private struct FolderView: View {
 
 private struct FindRow: View {
     @Environment(Soulseek.self) private var soulseek
+    @Environment(Library.self) private var library
     @Environment(\.places) @Binding private var places
     let find: Find
     var isInDownloads = false
@@ -226,15 +227,22 @@ private struct FindRow: View {
                 Text(find.folder).font(.mono(.footnote)).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 6) {
                     Badge(text: find.quality)
+                    if find.isVinyl { Badge(text: "Vinyl") }
                     Text(find.size.formatted(.byteCount(style: .file)))
                     Text(note).foregroundStyle(isFailed ? .red : .secondary)
                 }
                 .font(.mono(.caption2)).foregroundStyle(.secondary).lineLimit(1)
+                if let verdict = download?.verdict {
+                    Label(verdict.text, systemImage: verdict.isSuspect ? "exclamationmark.triangle" : "waveform")
+                        .font(.mono(.caption2)).foregroundStyle(verdict.isSuspect ? .orange : .secondary)
+                } else if download == nil, let owned = library.owned(find) {
+                    Label(find.isBetter(than: owned) ? "You have \(owned.badge)" : "In your library", systemImage: "square.stack")
+                        .font(.mono(.caption2)).foregroundStyle(find.isBetter(than: owned) ? .green : .secondary)
+                }
             }
             Spacer(minLength: 0)
-            button.frame(width: 44, height: 44)
+            button.labelStyle(.iconOnly).frame(width: 44, height: 44)
         }
-        .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .contentShape(.rect)
         .contextMenu {

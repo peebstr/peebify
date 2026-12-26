@@ -253,4 +253,111 @@ final class PeebuzTests: XCTestCase {
             XCTAssertThrowsError(try Catalog(user: "u", &cut))
         }
     }
+
+    func testMarksVinyl() {
+        func isVinyl(_ folder: String, _ rate: Int) -> Bool { Find(user: "u", path: folder + "\\1.flac", size: 1, sampleRate: rate, bitDepth: 24).isVinyl }
+        XCTAssertTrue(isVinyl("Album (2020) LP", 192000))
+        XCTAssertTrue(isVinyl("Album [Vinyl]", 44100))
+        XCTAssertFalse(isVinyl("The Marshall Mathers LP", 44100))
+        XCTAssertFalse(isVinyl("Album HD", 96000))
+    }
+
+    /// Random noise, optionally squeezed through a lower rate first.
+    private func noise(rate: Double, through lower: Double? = nil, bits: Int = 24) throws -> URL {
+        func buffer(_ rate: Double, _ frames: Int) -> AVAudioPCMBuffer {
+            let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
+            return AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+        }
+        let source = buffer(lower ?? rate, Int((lower ?? rate) * 8))
+        source.frameLength = source.frameCapacity
+        for index in 0..<Int(source.frameLength) { source.floatChannelData![0][index] = .random(in: -0.2...0.2) }
+        var output = source
+        if lower != nil {
+            output = buffer(rate, Int(rate * 8))
+            let converter = AVAudioConverter(from: source.format, to: output.format)!
+            converter.sampleRateConverterQuality = .max
+            nonisolated(unsafe) var isUsed = false
+            converter.convert(to: output, error: nil) { _, status in
+                status.pointee = isUsed ? .endOfStream : .haveData
+                defer { isUsed = true }
+                return isUsed ? nil : source
+            }
+        }
+        if bits == 16 { for index in 0..<Int(output.frameLength) { output.floatChannelData![0][index] = (output.floatChannelData![0][index] * 32768).rounded() / 32768 } }
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".wav")
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 24]
+        try AVAudioFile(forWriting: url, settings: settings).write(from: output)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testQualityCheck() async throws {
+        let real = try await Inspector.check(noise(rate: 96000)), plain = try await Inspector.check(noise(rate: 44100))
+        XCTAssertEqual([real, plain], [.fine, .fine])
+        guard case .inflated(let top) = try await Inspector.check(noise(rate: 96000, through: 44100)) else { return XCTFail("missed an inflated file") }
+        XCTAssertEqual(Double(top), 22000, accuracy: 2000)
+        guard case .lossy(let stop) = try await Inspector.check(noise(rate: 44100, through: 32000)) else { return XCTFail("missed a cut at 16 kHz") }
+        XCTAssertEqual(Double(stop), 16000, accuracy: 1000)
+        let padded = try await Inspector.check(noise(rate: 44100, bits: 16))
+        XCTAssertEqual(padded, .padded)
+        let broken = URL.temporaryDirectory.appending(path: "broken.flac")
+        try Data("fLaC nonsense".utf8).write(to: broken)
+        do { _ = try await Inspector.check(broken); XCTFail("read a broken file") } catch {}
+    }
+
+    func testReadsMusicBrainzMatches() throws {
+        let json = """
+        {"recordings": [
+          {"title": "Song", "length": 300000, "artist-credit": [{"name": "A"}], "releases": [{"id": "live", "title": "Live", "status": "Official"}]},
+          {"title": "Song", "length": 200500, "artist-credit": [{"name": "A", "joinphrase": " feat. "}, {"name": "B"}], "releases": [
+            {"id": "hits", "title": "Hits", "status": "Official", "date": "2001", "release-group": {"primary-type": "Album", "secondary-types": ["Compilation"]}},
+            {"id": "album", "title": "Album", "status": "Official", "date": "2005-01-02", "release-group": {"primary-type": "Album"},
+             "media": [{"position": 2, "track": [{"number": "7"}]}]},
+            {"id": "again", "title": "Album", "status": "Official", "date": "2009", "release-group": {"primary-type": "Album"},
+             "media": [{"position": 2, "track": [{"number": "7"}]}]}]}]}
+        """
+        let matches = try MusicBrainz.matches(Data(json.utf8), duration: 200)
+        XCTAssertEqual(matches.map(\.release), ["album", "hits", "live"])
+        XCTAssertEqual(matches[0].artist, "A feat. B")
+        XCTAssertEqual([matches[0].disc, matches[0].number], [2, 7])
+    }
+
+    @MainActor
+    func testEditingFindingAndDeletingASong() async throws {
+        let folder = "Test-\(UUID().uuidString)"
+        let file = Storage.imports.appending(path: folder + "/raw.wav")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: noise(rate: 44100), to: file)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let library = Library()
+        await library.rescan()
+        let raw = try XCTUnwrap(library.tracks.first { $0.importedPath == folder + "/raw.wav" })
+        var edit = Edit(raw)
+        (edit.title, edit.artist, edit.album, edit.albumArtist) = ("Beyoncé \(folder)", "Some Artist", "Album", "")
+        library.edit(raw, edit)
+
+        let reopened = Library()
+        await reopened.rescan()
+        let edited = try XCTUnwrap(reopened.tracks.first { $0.id == raw.id })
+        XCTAssertEqual([edited.title, edited.albumArtist], [edit.title, "Some Artist"])
+        XCTAssertTrue(reopened.isEdited(edited))
+
+        func find(_ path: String, _ seconds: Int = 8, bits: Int = 24, rate: Int = 96000) -> Find {
+            Find(user: "u", path: path, size: 1, duration: seconds, sampleRate: rate, bitDepth: bits)
+        }
+        let better = find("Music\\some artist - x\\01-03 - beyonce \(folder.lowercased()) (feat. Z).flac")
+        XCTAssertEqual(reopened.owned(better)?.id, raw.id)
+        XCTAssertTrue(better.isBetter(than: edited))
+        XCTAssertFalse(find("x", bits: 16, rate: 44100).isBetter(than: edited))
+        XCTAssertNil(reopened.owned(find("Music\\Some Artist\\Beyonce \(folder).flac", 60)), "a different length is another version")
+        XCTAssertNil(reopened.owned(find("Music\\Other\\Beyonce \(folder).flac")), "a cover by someone else")
+
+        let usage = await Storage.usage([(edited, file)])
+        XCTAssertGreaterThan(usage.songs[0].size, 1_000_000)
+        reopened.deleteFromPhone(edited)
+        await reopened.rescan()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        XCTAssertFalse(reopened.tracks.contains { $0.id == raw.id })
+        XCTAssertFalse(reopened.isEdited(edited))
+    }
 }

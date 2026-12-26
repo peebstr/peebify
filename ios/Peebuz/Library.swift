@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 import Observation
@@ -20,6 +21,9 @@ final class Library {
     private var remote: [Track] = []
     private var imported: [Track] = []
     private var copies: [String: Track] = [:]
+    /// By the imported file's path.
+    private var edits: [String: Edit] = [:]
+    @ObservationIgnored private var titles: [String: [Track]]?
     @ObservationIgnored private var isSending = false
     @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private var check: Task<Void, Never>?
@@ -31,6 +35,9 @@ final class Library {
         if let data = try? Data(contentsOf: Storage.library), let saved = try? JSONDecoder().decode([Track].self, from: data) {
             remote = saved
             merge()
+        }
+        if let data = try? Data(contentsOf: Storage.edits), let saved = try? JSONDecoder().decode([String: Edit].self, from: data) {
+            edits = saved
         }
         if let data = try? Data(contentsOf: Storage.history), let saved = try? JSONDecoder().decode([Played].self, from: data) {
             history = saved
@@ -199,6 +206,59 @@ final class Library {
         merge()
     }
 
+    func isEdited(_ track: Track) -> Bool { track.importedPath.map { edits[$0] != nil } ?? false }
+
+    func edit(_ track: Track, _ edit: Edit?, cover: Data? = nil) {
+        guard let path = track.importedPath else { return }
+        var edit = edit
+        if let cover {
+            let id = "edit-" + SHA256.hash(data: cover).prefix(12).map { String(format: "%02x", $0) }.joined()
+            do {
+                try cover.write(to: Storage.artworkFile(id), options: .atomic)
+                edit?.coverID = id
+            } catch { message = "Couldn't save the cover: \(error.localizedDescription)" }
+        }
+        edits[path] = edit
+        saveEdits()
+        merge()
+    }
+
+    private func saveEdits() {
+        do { try JSONEncoder().encode(edits).write(to: Storage.edits, options: .atomic) }
+        catch { message = "Couldn't save the details: \(error.localizedDescription)" }
+    }
+
+    /// Call `rescan` afterwards.
+    func deleteFromPhone(_ track: Track) {
+        if let path = track.importedPath ?? copies[track.id]?.importedPath {
+            do {
+                try FileManager.default.removeItem(at: Storage.imports.appending(path: path))
+                if edits.removeValue(forKey: path) != nil { saveEdits() }
+            } catch { message = "Couldn't delete \(track.title): \(error.localizedDescription)" }
+        }
+        downloads.remove([track])
+    }
+
+    func checkQuality(_ track: Track) async {
+        guard let file = localFile(track) else { return }
+        do { message = "\(track.title)\n\(try await Inspector.check(file).text)" }
+        catch { message = "iOS can't read this file well enough to check it." }
+    }
+
+    /// The song a stranger's file seems to be, if you have it.
+    func owned(_ find: Find) -> Track? {
+        if titles == nil { titles = Dictionary(grouping: tracks) { Find.plain($0.title) } }
+        let place = Find.plain(find.path)
+        for title in find.titles {
+            let match = titles?[title]?.first { track in
+                (find.duration == 0 || track.duration == 0 || abs(Double(find.duration) - track.duration) <= 3)
+                    && [track.albumArtist, track.artist, track.album].contains { !Find.plain($0).isEmpty && place.contains(Find.plain($0)) }
+            }
+            if let match { return asPlayed(match) }
+        }
+        return nil
+    }
+
     func search(_ text: String) -> [Track] {
         let words = text.split(separator: " ")
         guard !words.isEmpty else { return [] }
@@ -245,7 +305,9 @@ final class Library {
     }
 
     private func merge() {
-        let merged = Self.merge(remote: remote, imported: imported)
+        let edited = imported.map { track in track.importedPath.flatMap { edits[$0] }?.applied(to: track) ?? track }
+        let merged = Self.merge(remote: remote, imported: edited)
+        titles = nil
         copies = merged.copies
         tracks = merged.tracks
         albums = Album.group(tracks)

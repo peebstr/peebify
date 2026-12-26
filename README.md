@@ -35,7 +35,7 @@ You need iOS 26.1 or later.
 
 If you have a Mac, open `ios/Peebuz.xcodeproj` in Xcode, pick your team under Signing & Capabilities and run it on your phone. I build it with Xcode 27.3.
 
-Otherwise, grab `Peebuz.ipa` from the latest [IPA workflow](../../actions/workflows/ipa.yml) run (you have to be signed in to GitHub) and install it with Sideloadly, AltStore or SideStore. The IPA is unsigned, so those tools sign it with your Apple ID. On a free Apple account it stops opening after 7 days unless you refresh it.
+Otherwise, download `Peebuz.ipa` from the [latest release](../../releases/latest) and install it with Sideloadly, AltStore or SideStore. The IPA is unsigned, so those tools sign it with your Apple ID. On a free Apple account it stops opening after 7 days unless you refresh it.
 
 ## Server
 
@@ -52,6 +52,14 @@ ios/build-ipa.sh
 ```
 
 The result is `ios/build/Peebuz.ipa`.
+
+Pushing a change in `ios/` to `main` builds the IPA and publishes it as a release. The last number of the version goes up by one each time. To pick the version yourself, end a commit message with a line of its own:
+
+```
+Version: 0.4.0
+```
+
+You can also run the workflow by hand and type a version. It has to be 0.x.x and newer than the last one.
 
 ## Test
 

@@ -1,0 +1,128 @@
+import CryptoKit
+import Foundation
+import Security
+
+struct Server: Codable, Equatable {
+    var url: URL
+    var user: String
+    var password: String
+
+    enum Failure: LocalizedError {
+        case rejected(String), unexpected
+        var errorDescription: String? {
+            switch self {
+            case .rejected(let message): message
+            case .unexpected: "The server sent a reply Peebuz doesn't understand."
+            }
+        }
+    }
+
+    func endpoint(_ name: String, _ query: [String: String] = [:]) -> URL {
+        let salt = UUID().uuidString
+        let token = Insecure.MD5.hash(data: Data((password + salt).utf8)).map { String(format: "%02x", $0) }.joined()
+        let account = ["u": user, "t": token, "s": salt, "v": "1.16.1", "c": "Peebuz", "f": "json"]
+        return url.appending(path: "rest/\(name).view").appending(
+            queryItems: account.merging(query) { $1 }.map { URLQueryItem(name: $0, value: $1) }
+        )
+    }
+
+    func stream(_ track: Track) -> URL { endpoint("stream", ["id": track.id, "format": "raw"]) }
+
+    func ping() async throws { _ = try await call("ping", timeout: 6) }
+
+    /// An empty query matches every song.
+    func allTracks() async throws -> [Track] {
+        let page = 500
+        var tracks: [Track] = []
+        while true {
+            let reply = try await call("search3", [
+                "query": "", "songCount": "\(page)", "songOffset": "\(tracks.count)", "albumCount": "0", "artistCount": "0",
+            ])
+            let songs = reply.searchResult3?.song ?? []
+            tracks += songs.map(\.asTrack)
+            if songs.count < page { return tracks }
+        }
+    }
+
+    func cover(_ id: String) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(from: endpoint("getCoverArt", ["id": id, "size": "1000"]))
+        guard response.mimeType?.hasPrefix("image/") == true else { throw Failure.unexpected }
+        return data
+    }
+
+    private func call(_ name: String, _ query: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply.Body {
+        let (data, _) = try await URLSession.shared.data(for: URLRequest(url: endpoint(name, query), timeoutInterval: timeout))
+        guard let body = try? JSONDecoder.subsonic.decode(Reply.self, from: data).body else { throw Failure.unexpected }
+        guard body.status == "ok" else { throw Failure.rejected(body.error?.message ?? "The server refused the request.") }
+        return body
+    }
+
+    struct Reply: Decodable {
+        let body: Body
+        enum CodingKeys: String, CodingKey { case body = "subsonic-response" }
+
+        struct Body: Decodable {
+            let status: String
+            let error: Problem?
+            let searchResult3: Songs?
+        }
+        struct Problem: Decodable { let message: String? }
+        struct Songs: Decodable { let song: [Song]? }
+        struct Song: Decodable {
+            let id: String
+            let title: String
+            let artist, displayAlbumArtist, album, albumId, suffix, coverArt: String?
+            let discNumber, track, duration, bitDepth, samplingRate, bitRate: Int?
+            let created: Date?
+        }
+    }
+}
+
+extension Server.Reply.Song {
+    var asTrack: Track {
+        Track(
+            id: id, title: title, artist: artist ?? "Unknown Artist", album: album ?? "Unknown Album",
+            albumArtist: displayAlbumArtist ?? artist ?? "Unknown Artist", albumID: albumId ?? id,
+            disc: discNumber ?? 1, number: track ?? 0, duration: Double(duration ?? 0), format: (suffix ?? "").uppercased(),
+            bitDepth: bitDepth ?? 0, sampleRate: samplingRate ?? 0, bitRate: bitRate ?? 0,
+            coverID: coverArt, created: created
+        )
+    }
+}
+
+extension JSONDecoder {
+    static let subsonic: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            // The ISO 8601 parser rejects Navidrome's nanoseconds.
+            let seconds = text.replacing(#/\.\d+/#, with: "")
+            return (try? Date(seconds, strategy: .iso8601)) ?? .distantPast
+        }
+        return decoder
+    }()
+}
+
+extension Server {
+    private static let item: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword, kSecAttrService: "Peebuz", kSecAttrAccount: "server",
+    ]
+
+    static func saved() -> Server? {
+        var result: CFTypeRef?
+        SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &result)
+        return (result as? Data).flatMap { try? JSONDecoder().decode(Server.self, from: $0) }
+    }
+
+    func save() throws {
+        Self.forget()
+        let attributes: [CFString: Any] = [
+            kSecValueData: try JSONEncoder().encode(self),
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemAdd(Self.item.merging(attributes) { $1 } as CFDictionary, nil)
+        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+    }
+
+    static func forget() { SecItemDelete(item as CFDictionary) }
+}

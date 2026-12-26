@@ -1,0 +1,99 @@
+import XCTest
+@testable import Peebuz
+
+final class PeebuzTests: XCTestCase {
+    private func block(_ kind: UInt8, _ body: [UInt8], last: Bool = false) -> [UInt8] {
+        [kind | (last ? 0x80 : 0), UInt8(body.count >> 16), UInt8(body.count >> 8 & 0xFF), UInt8(body.count & 0xFF)] + body
+    }
+
+    private func little(_ value: Int) -> [UInt8] { (0..<4).map { UInt8(value >> ($0 * 8) & 0xFF) } }
+    private func big(_ value: Int) -> [UInt8] { little(value).reversed() }
+
+    private func flac(rate: Int, bits: Int, samples: Int, tags: [String] = [], picture: [UInt8] = []) -> Data {
+        let packed = UInt64(rate) << 44 | UInt64(1) << 41 | UInt64(bits - 1) << 36 | UInt64(samples)
+        let info = [UInt8](repeating: 0, count: 10) + (0..<8).map { UInt8(packed >> (56 - $0 * 8) & 0xFF) } + [UInt8](repeating: 0, count: 16)
+        let comment = little(3) + Array("abc".utf8) + little(tags.count) + tags.flatMap { little($0.utf8.count) + Array($0.utf8) }
+        let art = big(3) + big(9) + Array("image/png".utf8) + big(0) + [UInt8](repeating: 0, count: 16) + big(picture.count) + picture
+        return Data(Array("fLaC".utf8) + block(0, info) + block(4, comment) + block(6, art, last: true))
+    }
+
+    private func track(_ id: String, title: String = "Song", number: Int = 1, path: String? = nil) -> Track {
+        Track(id: id, title: title, artist: "A", album: "B", albumArtist: "A", albumID: "b", number: number, format: "FLAC", importedPath: path)
+    }
+
+    func testReadsStreamInfoTagsAndPicture() throws {
+        let data = flac(rate: 96000, bits: 24, samples: 96000 * 90, tags: ["title=Gece", "ARTIST=A", "ARTIST=B"], picture: [1, 2, 3])
+        let file = try XCTUnwrap(FLACFile(data: data))
+        XCTAssertEqual(file.sampleRate, 96000)
+        XCTAssertEqual(file.bitDepth, 24)
+        XCTAssertEqual(file.duration, 90)
+        XCTAssertEqual(file.tags["TITLE"], "Gece")
+        XCTAssertEqual(file.tags["ARTIST"], "A, B")
+        XCTAssertEqual(file.picture, Data([1, 2, 3]))
+    }
+
+    func testSkipsAnID3TagBeforeTheStream() {
+        let tag = Array("ID3".utf8) + [4, 0, 0, 0, 0, 1, 0] + [UInt8](repeating: 0, count: 128)
+        XCTAssertEqual(FLACFile(data: Data(tag) + flac(rate: 44100, bits: 16, samples: 1))?.bitDepth, 16)
+    }
+
+    func testDamagedFilesNeverCrash() {
+        let data = flac(rate: 48000, bits: 24, samples: 10, tags: ["TITLE=x"], picture: [1])
+        for length in 0..<data.count { _ = FLACFile(data: data.prefix(length)) }
+        XCTAssertNil(FLACFile(data: Data("not a flac".utf8)))
+    }
+
+    func testQualityText() {
+        var track = track("1")
+        track.bitDepth = 24
+        track.sampleRate = 48000
+        XCTAssertEqual(track.quality, "FLAC · 24-bit · 48 kHz")
+        XCTAssertEqual(track.badge, "24/48")
+        track.bitDepth = 16
+        track.sampleRate = 44100
+        XCTAssertEqual(track.quality, "FLAC · 16-bit · 44.1 kHz")
+        track.format = "OPUS"
+        track.bitDepth = 0
+        XCTAssertEqual(track.quality, "OPUS · 44.1 kHz")
+        XCTAssertEqual(track.badge, "OPUS")
+    }
+
+    func testAnImportedCopyIsListedOnce() {
+        let merged = Library.merge(
+            remote: [track("1"), track("2", title: "Other", number: 2)],
+            imported: [track("i1", path: "a.flac"), track("i2", title: "Only here", path: "b.flac")]
+        )
+        XCTAssertEqual(merged.tracks.map(\.id), ["1", "2", "i2"])
+        XCTAssertEqual(merged.copies, ["1": "a.flac"])
+    }
+
+    func testDecodesANavidromeSong() throws {
+        let json = """
+        {"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"x","title":"T","artist":"A","displayAlbumArtist":"AA",
+        "album":"B","albumId":"b","suffix":"flac","track":3,"duration":200,"bitDepth":24,"samplingRate":96000,"bitRate":2900,
+        "coverArt":"mf-x","created":"2026-12-26T12:05:34.757123456+05:30"}]}}}
+        """
+        let song = try XCTUnwrap(JSONDecoder.subsonic.decode(Server.Reply.self, from: Data(json.utf8)).body.searchResult3?.song?.first)
+        XCTAssertEqual(song.asTrack.quality, "FLAC · 24-bit · 96 kHz")
+        XCTAssertEqual(song.asTrack.albumArtist, "AA")
+        XCTAssertEqual(song.asTrack.created, try Date("2026-12-26T06:35:34Z", strategy: .iso8601))
+    }
+
+    func testImportKeepsFoldersAndSkipsRepeats() async throws {
+        let base = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let album = base.appending(path: "in/Album", directoryHint: .isDirectory)
+        let root = base.appending(path: "out", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: album, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try flac(rate: 48000, bits: 24, samples: 48000, tags: ["TITLE=One", "TRACKNUMBER=1/9"]).write(to: album.appending(path: "1.flac"))
+        try Data("notes".utf8).write(to: album.appending(path: "notes.txt"))
+
+        XCTAssertEqual(try Importer.copy([album], to: root), 1)
+        XCTAssertEqual(try Importer.copy([album], to: root), 0)
+        let tracks = await Importer.scan(root)
+        XCTAssertEqual(tracks.map(\.title), ["One"])
+        XCTAssertEqual(tracks.first?.number, 1)
+        XCTAssertEqual(tracks.first?.importedPath, "Album/1.flac")
+    }
+}

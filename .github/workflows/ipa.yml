@@ -1,0 +1,30 @@
+name: IPA
+
+on:
+  push:
+    branches: [main]
+    paths: [ios/**, .github/workflows/ipa.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - run: ios/build-ipa.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ios/build/Peebuz.ipa
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

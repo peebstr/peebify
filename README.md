@@ -1,0 +1,47 @@
+<img src="logo.svg" width="96" alt="Peebuz logo">
+
+# Peebuz
+
+An iPhone music player for FLAC files on your own [Navidrome](https://www.navidrome.org) server. It also plays files stored on the phone, for when the server is off.
+
+I wanted to see what I was listening to, so the player shows the format, bit depth and sample rate under the seek bar (`FLAC · 24-bit · 48 kHz`). Below that is the rate the phone is really outputting, which can be different.
+
+Files are streamed as they are and never transcoded. You can download songs or whole albums, or import your own from the Files app. The queue, shuffle, repeat, AirPlay and lock screen controls are there too.
+
+There are no playlists, favorites or lyrics yet. This is a personal project, and so far it has only been tested in the iOS simulator with a small library.
+
+## Install
+
+You need iOS 26.1 or later.
+
+If you have a Mac, open `ios/Peebuz.xcodeproj` in Xcode, pick your team under Signing & Capabilities and run it on your phone. I build it with Xcode 27.3.
+
+Otherwise, grab `Peebuz.ipa` from the latest [IPA workflow](../../actions/workflows/ipa.yml) run (you have to be signed in to GitHub) and install it with Sideloadly, AltStore or SideStore. The IPA is unsigned, so those tools sign it with your Apple ID. On a free Apple account it stops opening after 7 days unless you refresh it.
+
+## Server
+
+Set up Navidrome with [their guide](https://www.navidrome.org/docs/installation/), then enter its address and your account in the app.
+
+Use HTTPS, because iOS blocks plain HTTP to most addresses. If your server is on Tailscale, [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) gives you an HTTPS address, and the phone has to be connected to Tailscale to reach it.
+
+Other Subsonic servers might work, but I haven't tried any. The app loads the library with an empty `search3` query, so the server has to support that.
+
+## Build an IPA
+
+```sh
+ios/build-ipa.sh
+```
+
+The result is `ios/build/Peebuz.ipa`.
+
+## Test
+
+```sh
+xcodebuild test -project ios/Peebuz.xcodeproj -scheme Peebuz -destination 'platform=iOS Simulator,name=<device>'
+```
+
+The UI tests need a real server. They are skipped unless you set `TEST_RUNNER_PEEBUZ_SERVER`, `TEST_RUNNER_PEEBUZ_USER` and `TEST_RUNNER_PEEBUZ_PASSWORD`.
+
+## License
+
+[MIT](LICENSE). JetBrains Mono comes with its own [SIL Open Font License](ios/Peebuz/Fonts/JetBrainsMono-OFL.txt).

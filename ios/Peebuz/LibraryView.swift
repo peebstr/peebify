@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
-    enum Section: String, CaseIterable { case albums = "Albums", artists = "Artists", songs = "Songs", favorites = "Favorites" }
+    enum Section: String, CaseIterable { case albums = "Albums", artists = "Artists", songs = "Songs", playlists = "Playlists" }
 
     @Environment(Library.self) private var library
     @AppStorage("section") private var section = Section.albums
@@ -20,6 +20,7 @@ struct LibraryView: View {
             }
             .navigationTitle("Library")
             .navigationDestination(for: Album.self) { AlbumView(album: $0) }
+            .navigationDestination(for: UUID.self) { PlaylistView(id: $0) }
             .navigationDestination(for: String.self) { ArtistView(name: $0) }
             .toolbar { toolbar }
             .refreshable { await library.refresh(force: true) }
@@ -54,7 +55,7 @@ struct LibraryView: View {
                 case .albums: AlbumGrid(albums: albums)
                 case .artists: artists
                 case .songs: songs
-                case .favorites: favorites
+                case .playlists: PlaylistList()
                 }
             }
             .padding(.horizontal)
@@ -84,15 +85,6 @@ struct LibraryView: View {
     private var songs: some View {
         let shown = albums.flatMap(\.tracks).filter { !onPhoneOnly || library.localFile($0) != nil }
         return LazyVStack(spacing: 14) { TrackRows(tracks: shown, showsCover: true) }
-    }
-
-    @ViewBuilder private var favorites: some View {
-        let shown = library.favoriteTracks.filter { !onPhoneOnly || library.localFile($0) != nil }
-        if shown.isEmpty {
-            ContentUnavailableView("No favorites here", systemImage: "heart", description: Text("Tap the heart in the player to add a song."))
-        } else {
-            LazyVStack(spacing: 14) { TrackRows(tracks: shown, showsCover: true) }
-        }
     }
 
     private var empty: some View {
@@ -160,9 +152,7 @@ struct ArtistView: View {
 }
 
 struct AlbumView: View {
-    @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
-    @State private var confirmsRemoval = false
+    @State private var isAdding = false
     let album: Album
 
     var body: some View {
@@ -177,43 +167,19 @@ struct AlbumView: View {
                     Text(album.artist).foregroundStyle(.secondary)
                     if album.badge != nil { Text(album.coverTrack.quality).font(.mono(.footnote)).foregroundStyle(.secondary) }
                 }
-                HStack(spacing: 12) {
-                    action("Play", "play.fill") {
-                        player.play(album.tracks, at: album.tracks.firstIndex(where: library.isPlayable) ?? 0)
-                    }
-                    action("Shuffle", "shuffle") { player.play(album.tracks, shuffled: true) }
-                }
+                PlayButtons(tracks: album.tracks)
                 LazyVStack(spacing: 14) { TrackRows(tracks: album.tracks, showsCover: false) }.padding(.top, 8)
             }
             .padding()
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { downloadButton } }
-        .confirmationDialog("Remove this album's downloads from this iPhone?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
-            Button("Remove downloads", role: .destructive) { library.downloads.remove(album.tracks) }
-        }
-    }
-
-    private func action(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Label(title, systemImage: icon).font(.mono(.headline, .bold)).frame(maxWidth: .infinity).padding(.vertical, 13)
-                .frosted(.rect(cornerRadius: 16), interactive: true)
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder private var downloadButton: some View {
-        let missing = album.tracks.filter { library.localFile($0) == nil }
-        if missing.contains(where: library.downloads.isActive) {
-            ProgressView().accessibilityLabel("Downloading")
-        } else if !missing.isEmpty {
-            Button("Download", systemImage: "arrow.down") {
-                if let server = library.server { library.downloads.start(missing, from: server) }
+        .toolbar { 
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                DownloadButton(tracks: album.tracks)
             }
-            .disabled(!library.isOnline)
-        } else if album.tracks.contains(where: { library.downloads.file($0) != nil }) {
-            Button("Downloaded", systemImage: "checkmark") { confirmsRemoval = true }
         }
+        .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: album.tracks) }
     }
 }
 

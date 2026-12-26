@@ -17,10 +17,12 @@ final class Library {
     var message: String?
 
     let downloads = Downloads()
+    let playlists = Playlists()
 
     private var remote: [Track] = []
     private var imported: [Track] = []
     private var copies: [String: Track] = [:]
+    private var byID: [String: Track] = [:]
     /// By the imported file's path.
     private var edits: [String: Edit] = [:]
     @ObservationIgnored private var titles: [String: [Track]]?
@@ -73,6 +75,23 @@ final class Library {
         Task { await send() }
     }
 
+    /// The songs of a playlist that are in the library, with their place in it.
+    func entries(_ playlist: Playlist) -> [(index: Int, track: Track)] {
+        playlist.songs.enumerated().compactMap { index, id in byID[id].map { (index, $0) } }
+    }
+
+    func changePlaylists(_ change: (Playlists) -> Void) {
+        change(playlists)
+        if isOnline { Task { await syncPlaylists() } }
+    }
+
+    /// Whatever fails is sent the next time.
+    private func syncPlaylists() async {
+        guard let server else { return }
+        try? await playlists.sync(with: server) { server == self.server }
+        if let problem = playlists.problem { (message, playlists.problem) = (problem, nil) }
+    }
+
     func played(_ track: Track, since start: Date) {
         let updated = Played.adding(track, at: start, to: history)
         if updated != history { saveHistory(updated) }
@@ -111,6 +130,7 @@ final class Library {
         saveHistory(history.filter { Track.isImported($0.track.id) })
         outbox = Outbox()
         favorites = favorites.filter(Track.isImported)
+        playlists.forgetServer()
     }
 
     /// Covers Tailscale going up or down too.
@@ -119,7 +139,10 @@ final class Library {
         guard isUp else { return isOnline = false }
         check = Task {
             await checkServer()
-            if isOnline { await send() }
+            if isOnline {
+                await send()
+                await syncPlaylists()
+            }
         }
     }
 
@@ -158,6 +181,7 @@ final class Library {
             let starred = try await server.favorites()
             guard server == self.server else { return }
             favorites = outbox.merged(server: starred, local: favorites)
+            await syncPlaylists()
         } catch is CancellationError {
         } catch let error as Server.Failure {
             isOnline = false
@@ -311,6 +335,8 @@ final class Library {
         copies = merged.copies
         tracks = merged.tracks
         albums = Album.group(tracks)
+        byID = Dictionary(tracks.map { ($0.id, $0) }) { first, _ in first }
+        playlists.replace(Dictionary(copies.map { ($1.id, $0) }) { first, _ in first })
     }
 
     nonisolated static func merge(remote: [Track], imported: [Track]) -> (tracks: [Track], copies: [String: Track]) {

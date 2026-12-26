@@ -12,7 +12,7 @@ struct Server: Codable, Equatable {
         var errorDescription: String? {
             switch self {
             case .rejected(let message): message
-            case .missing: "The server no longer has this song."
+            case .missing: "The server no longer has this."
             case .unexpected: "The server sent a reply Peebuz doesn't understand."
             }
         }
@@ -63,6 +63,33 @@ struct Server: Codable, Equatable {
         _ = try await call("scrobble", ["id": play.id, "time": "\(Int(play.start.timeIntervalSince1970 * 1000))"], timeout: 10)
     }
 
+    func playlists() async throws -> [Reply.Playlist] { try await call("getPlaylists", timeout: 10).playlists?.playlist ?? [] }
+
+    func playlist(_ id: String) async throws -> Reply.Playlist { try await one(call("getPlaylist", ["id": id])) }
+
+    func createPlaylist(_ name: String, songs: [String]) async throws -> Reply.Playlist {
+        try await one(call("createPlaylist", form: [("name", name)] + songs.map { ("songId", $0) }))
+    }
+
+    func replacePlaylist(_ id: String, name: String, songs: [String]) async throws -> Reply.Playlist {
+        var change = [("playlistId", id), ("name", name)]
+        if songs.isEmpty {
+            // Navidrome ignores an empty list, so the songs are taken out by position.
+            change += try await playlist(id).songs.indices.map { ("songIndexToRemove", "\($0)") }
+        } else {
+            _ = try await call("createPlaylist", form: [("playlistId", id)] + songs.map { ("songId", $0) })
+        }
+        _ = try await call("updatePlaylist", form: change)
+        return try await playlist(id)
+    }
+
+    func deletePlaylist(_ id: String) async throws { _ = try await call("deletePlaylist", ["id": id], timeout: 10) }
+
+    private func one(_ body: Reply.Body) throws -> Reply.Playlist {
+        guard let playlist = body.playlist else { throw Failure.unexpected }
+        return playlist
+    }
+
     func cover(_ id: String) async throws -> Data {
         let (data, response) = try await URLSession.shared.data(from: endpoint("getCoverArt", ["id": id, "size": "1000"]))
         guard response.mimeType?.hasPrefix("image/") == true else { throw Failure.unexpected }
@@ -74,8 +101,17 @@ struct Server: Codable, Equatable {
         return (found.first { $0.synced } ?? found.first)?.asLyrics
     }
 
-    private func call(_ name: String, _ query: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply.Body {
-        let (data, _) = try await URLSession.shared.data(for: URLRequest(url: endpoint(name, query), timeoutInterval: timeout))
+    private func call(_ name: String, _ query: [String: String] = [:], form: [(String, String)] = [], timeout: TimeInterval = 30) async throws -> Reply.Body {
+        var request = URLRequest(url: endpoint(name, query), timeoutInterval: timeout)
+        if !form.isEmpty {
+            // A long playlist doesn't fit in an address.
+            var parts = URLComponents()
+            parts.queryItems = form.map { URLQueryItem(name: $0, value: $1) }
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data((parts.percentEncodedQuery ?? "").replacing("+", with: "%2B").utf8)
+        }
+        let (data, _) = try await URLSession.shared.data(for: request)
         guard let body = try? JSONDecoder.subsonic.decode(Reply.self, from: data).body else { throw Failure.unexpected }
         if body.error?.code == 70 { throw Failure.missing }
         guard body.status == "ok" else { throw Failure.rejected(body.error?.message ?? "The server refused the request.") }
@@ -93,6 +129,17 @@ struct Server: Codable, Equatable {
             let starred2: Songs?
             let scanStatus: Scan?
             let lyricsList: LyricsList?
+            let playlists: Lists?
+            let playlist: Playlist?
+        }
+        struct Lists: Decodable { let playlist: [Playlist]? }
+        struct Playlist: Decodable {
+            struct Entry: Decodable { let id: String }
+            let id, name: String
+            let owner, changed: String?
+            let readonly: Bool?
+            let entry: [Entry]?
+            var songs: [String] { (entry ?? []).map(\.id) }
         }
         struct Problem: Decodable { let code: Int?; let message: String? }
         struct Scan: Decodable { let scanning: Bool?; let count: Int?; let lastScan: String? }

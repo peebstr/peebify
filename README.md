@@ -10,6 +10,8 @@ Files are streamed as they are and never transcoded. You can download songs or w
 
 Favorites sync with Navidrome. Songs you play for half their length, or four minutes, are added to your play counts there and to the history next to the queue. Anything you play or favorite while the server is off is sent later.
 
+Playlists sync with Navidrome too, and you can change them while the server is off. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them. If the same playlist was changed in both places, you get both versions.
+
 Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in the library menu.
 
 Hold an imported song to correct its title, artist, album or cover, by hand or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title and artist there. The corrections stay in Peebuz, and the file isn't changed. Storage, in the library menu, lists the songs on the phone by size so you can delete some.
@@ -27,7 +29,7 @@ A few things to know about it:
 - Transfers can stop when you leave the app, and they fail if both sides are behind a router that blocks incoming connections.
 - Only download and share music you have the right to.
 
-There are no playlists yet, and no CarPlay app. This is a personal project, and it has had little testing outside the iOS simulator, and only with a small library.
+There is no CarPlay app. This is a personal project, and it has had little testing outside the iOS simulator, and only with a small library.
 
 ## Install
 

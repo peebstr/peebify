@@ -9,6 +9,7 @@ enum Storage {
     static let queue = URL.applicationSupportDirectory.appending(path: "queue.json")
     static let history = URL.applicationSupportDirectory.appending(path: "history.json")
     static let soulseek = URL.applicationSupportDirectory.appending(path: "soulseek.json")
+    static let playlists = URL.applicationSupportDirectory.appending(path: "playlists.json")
     static let edits = URL.applicationSupportDirectory.appending(path: "edits.json")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 

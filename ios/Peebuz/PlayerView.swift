@@ -38,6 +38,7 @@ struct PlayerView: View {
     @State private var showsQueue = false
     @State private var showsBitRate = false
     @State private var showsLyrics = false
+    @State private var isAdding = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -87,6 +88,11 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let track = player.current {
                     let isFavorite = library.favorites.contains(track.id)
+                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                        .font(.mono(.title2))
+                        .frame(width: 44, height: 44)
+                        .opacity(0.45)
+                        .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: [track]).labelStyle(.automatic) }
                     Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
                         .font(.mono(.title2))
                         .frame(width: 44, height: 44)

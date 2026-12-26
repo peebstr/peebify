@@ -45,7 +45,7 @@ final class Player {
         connectRemote()
     }
 
-    func play(_ tracks: [Track], at start: Int = 0, shuffled: Bool = false) {
+    func play(_ tracks: [Track], at start: Int = 0, shuffled: Bool = false, bySiri: Bool = false) {
         guard tracks.indices.contains(start) else { return }
         ordered = tracks
         isShuffled = shuffled
@@ -55,6 +55,7 @@ final class Player {
             return
         }
         load(first)
+        if !bySiri, #available(iOS 27.0, *) { donatePlay(tracks[start], shuffled: shuffled) }
     }
 
     func toggle() {

@@ -1,5 +1,6 @@
 import AppIntents
 import MediaIntents
+import os
 
 @MainActor
 struct SpokenRequest {
@@ -15,7 +16,7 @@ struct SpokenRequest {
             player.resume()
         } else {
             let start = tracks.firstIndex(where: library.isPlayable) ?? 0
-            player.play(tracks, at: start, shuffled: shuffled || tracks.count == library.tracks.count)
+            player.play(tracks, at: start, shuffled: shuffled || tracks.count == library.tracks.count, bySiri: true)
         }
         if let failure = player.failure { throw Problem(text: failure) }
     }
@@ -28,16 +29,25 @@ struct SpokenRequest {
 
 struct PlayMusicIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Play music"
-    static let description = IntentDescription("Resumes what was playing, or shuffles your library.")
+    static let description = IntentDescription(
+        "Plays music from the person's own library. Without a request it resumes what was playing, or shuffles everything."
+    )
     static let authenticationPolicy = IntentAuthenticationPolicy.alwaysAllowed
+
+    @Parameter(title: "Music", description: "A song, album or artist name. Leave it out when none was named.")
+    var music: String?
 
     @Dependency private var request: SpokenRequest
 
     func perform() async throws -> some IntentResult {
-        try await request.play("")
+        try await request.play(Library.meaningful(music ?? "").isEmpty ? "" : music ?? "")
         return .result()
     }
 }
+
+/// Lets Siri run it for any wording that names the app. Apple limits this to development and TestFlight builds for now.
+@available(iOS 27.3, *)
+extension PlayMusicIntent: ToolIntent {}
 
 struct PeebuzShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -46,6 +56,8 @@ struct PeebuzShortcuts: AppShortcutsProvider {
             phrases: [
                 "Play \(.applicationName)", "Play music in \(.applicationName)", "Play music from \(.applicationName)",
                 "Play music on \(.applicationName)", "Play my music in \(.applicationName)", "Shuffle \(.applicationName)",
+                // Older Siri keeps "play" for apps with the SiriKit entitlement.
+                "Start \(.applicationName)", "Start music in \(.applicationName)", "Resume \(.applicationName)",
             ],
             shortTitle: "Play music", systemImageName: "play.fill"
         )
@@ -145,5 +157,16 @@ struct PlayAudioIntent: AudioPlaybackIntent {
         }
         if playbackAttributes.contains(.repeat) { while request.player.repeats != .all { request.player.cycleRepeat() } }
         return .result()
+    }
+}
+
+/// Siri learns which app to use for "play music" from what is played in the app. It already knows what it started itself.
+@available(iOS 27.0, *)
+@MainActor func donatePlay(_ track: Track, shuffled: Bool) {
+    let intent = PlayAudioIntent()
+    intent.audioEntity = .songCollection(SpokenMusic(words: shuffled ? "" : track.album))
+    intent.playbackAttributes = shuffled ? [.shuffle] : []
+    Task {
+        do { try await intent.donate() } catch { Logger().error("Donating a play failed: \(error)") }
     }
 }

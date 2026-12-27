@@ -35,7 +35,7 @@ struct SelectButton: View {
     let selection: Selection
 
     var body: some View {
-        Button("Select songs", systemImage: "checkmark.circle") { withAnimation { selection.isOn ? selection.stop() : selection.start() } }
+        Button(selection.isOn ? "Stop selecting" : "Select songs", systemImage: selection.isOn ? "xmark.circle" : "checkmark.circle") { withAnimation { selection.isOn ? selection.stop() : selection.start() } }
     }
 }
 
@@ -66,10 +66,11 @@ private struct SelectionBar: View {
             Menu {
                 Button("Select all", systemImage: "checkmark.circle") { selection.add(all()) }
                 Section {
-                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(tracks); stop() }
-                    Button("Add to queue", systemImage: "text.append") { player.playLast(tracks); stop() }
+                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(tracks); stop() }.disabled(!tracks.contains(where: library.isPlayable))
+                    Button("Add to queue", systemImage: "text.append") { player.playLast(tracks); stop() }.disabled(!tracks.contains(where: library.isPlayable))
                     Button("Add to favorites", systemImage: "heart") {
                         for track in tracks where !library.favorites.contains(track.id) { library.toggleFavorite(track) }
+                        library.say("Added to favorites")
                         stop()
                     }
                     let missing = tracks.filter { library.localFile($0) == nil && !library.downloads.isActive($0) }

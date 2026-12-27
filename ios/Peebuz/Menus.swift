@@ -84,7 +84,7 @@ private struct SubjectItems: View {
             }
             Section {
                 if shown != nil { playNext(tracks) }
-                Button("Add to queue", systemImage: "text.append") { player.playLast(tracks) }
+                Button("Add to queue", systemImage: "text.append") { player.playLast(tracks) }.disabled(!tracks.contains(where: library.isPlayable))
             }
             Section {
                 Button("Add to playlist", systemImage: "text.badge.plus") { open.isAdding = true }
@@ -121,7 +121,7 @@ private struct SubjectItems: View {
     private var isAlbum: Bool { if case .album = subject { true } else { false } }
 
     private func playNext(_ tracks: [Track]) -> some View {
-        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(tracks) }
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(tracks) }.disabled(!tracks.contains(where: library.isPlayable))
     }
 }
 
@@ -165,7 +165,8 @@ private struct Followups: ViewModifier {
 /// Takes a song out of the list it's in.
 struct Removal {
     let title: String
-    var icon = "minus.circle"
+    /// It deletes the file, so the menu needs no other way to do that.
+    var deletes = false
     let action: () -> Void
 }
 
@@ -189,46 +190,53 @@ private struct TrackMenu: ViewModifier {
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .leading) {
-                Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }.tint(.blue)
-                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }.tint(.indigo)
-            }
-            .contextMenu {
-                let isFavorite = library.favorites.contains(track.id)
-                ControlGroup {
-                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }
-                    Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }
-                    Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
-                        .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
-                }
-                Section {
-                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
-                    if let selection, !selection.isOn {
-                        Button("Select songs", systemImage: "checkmark.circle") { withAnimation { selection.start(with: track) } }
-                    }
-                }
-                if let album = library.album(of: track) {
-                    Section {
-                        if !isInAlbum { Button("Go to album", systemImage: "square.stack") { router.open(album) } }
-                        Button("Go to artist", systemImage: "person") { router.open(track.mainArtist) }
-                    }
-                }
-                Section {
-                    if library.downloads.isActive(track) {
-                        Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel([track]) }
-                    } else if library.localFile(track) == nil, library.isOnline, let server = library.server {
-                        Button("Download", systemImage: "arrow.down") { library.downloads.start([track], from: server) }
-                    }
-                    Button("Song info", systemImage: "info.circle") { showsInfo = true }
-                }
-                Section {
-                    if let removal { Button(removal.title, systemImage: removal.icon, role: .destructive, action: removal.action) }
-                    // Deleting an imported song is in the song info, further from a slip of the finger.
-                    if library.downloads.file(track) != nil {
-                        Button("Remove download", systemImage: "trash", role: .destructive) { library.downloads.remove([track]) }
-                    }
+                if !isSelecting, library.isPlayable(track) {
+                    Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }.tint(.blue)
+                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }.tint(.indigo)
                 }
             }
+            // While selecting, the bar at the bottom has all of this.
+            .contextMenu { if !isSelecting { items } }
             .sheet(isPresented: $showsInfo) { SongInfo(shown: track) }
             .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: [track]) }
+    }
+
+    private var isSelecting: Bool { selection?.isOn == true }
+
+    @ViewBuilder private var items: some View {
+        let isFavorite = library.favorites.contains(track.id)
+        ControlGroup {
+            Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }.disabled(!library.isPlayable(track))
+            Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }.disabled(!library.isPlayable(track))
+            Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
+                .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
+        }
+        Section {
+            Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+            if let selection {
+                Button("Select songs", systemImage: "checkmark.circle") { withAnimation { selection.start(with: track) } }
+            }
+        }
+        if let album = library.album(of: track) {
+            Section {
+                if !isInAlbum { Button("Go to album", systemImage: "square.stack") { router.open(album) } }
+                Button("Go to artist", systemImage: "person") { router.open(track.mainArtist) }
+            }
+        }
+        Section {
+            if library.downloads.isActive(track) {
+                Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel([track]) }
+            } else if library.localFile(track) == nil, library.isOnline, let server = library.server {
+                Button("Download", systemImage: "arrow.down") { library.downloads.start([track], from: server) }
+            }
+            Button("Song info", systemImage: "info.circle") { showsInfo = true }
+        }
+        Section {
+            if let removal { Button(removal.title, systemImage: removal.deletes ? "trash" : "minus.circle", role: .destructive, action: removal.action) }
+            // Deleting an imported song is in the song info, further from a slip of the finger.
+            if removal?.deletes != true, library.downloads.file(track) != nil {
+                Button("Remove download", systemImage: "trash", role: .destructive) { library.downloads.remove([track]) }
+            }
+        }
     }
 }

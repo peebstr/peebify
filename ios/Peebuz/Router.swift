@@ -31,7 +31,14 @@ final class Router {
     }
 }
 
-enum Shelf: Hashable { case favorites, history }
+enum Shelf: Hashable { case favorites, history, newest }
+
+private struct Leaving: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    let isGone: Bool
+
+    func body(content: Content) -> some View { content.onChange(of: isGone) { if isGone { dismiss() } } }
+}
 
 private struct Shown: ViewModifier {
     @Environment(Router.self) private var router
@@ -43,6 +50,9 @@ private struct Shown: ViewModifier {
 }
 
 extension View {
+    /// Closes the page when what it shows was deleted or renamed.
+    func leaves(when isGone: Bool) -> some View { modifier(Leaving(isGone: isGone)) }
+
     func libraryDestinations() -> some View {
         navigationDestination(for: Album.self) { AlbumView(shown: $0).modifier(Shown(key: Router.key($0))) }
             .navigationDestination(for: Mix.self) { MixView(mix: $0) }
@@ -52,6 +62,7 @@ extension View {
             .navigationDestination(for: Shelf.self) { shelf in
                 switch shelf {
                 case .favorites: FavoritesView()
+                case .newest: NewestView()
                 case .history: HistoryList().pageTitle("History")
                 }
             }

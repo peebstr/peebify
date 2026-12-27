@@ -118,7 +118,7 @@ struct SoulseekView: View {
     @ViewBuilder private var results: some View {
         if !hasSearched, !soulseek.recent.isEmpty {
             HStack {
-                Text("Recent searches").font(.mono(.title2, .bold))
+                Text("Recent searches").sectionTitle()
                 Spacer()
                 Button("Clear") { soulseek.forgetSearches() }.buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.footnote))
             }
@@ -128,7 +128,7 @@ struct SoulseekView: View {
         }
         if hasSearched {
             HStack {
-                Text("Results").font(.mono(.title2, .bold))
+                Text("Results").sectionTitle()
                 Text(soulseek.finds.count.formatted() + (soulseek.finds.count == Soulseek.mostShown ? "+" : "")).foregroundStyle(.secondary)
                 Spacer()
                 if soulseek.isSearching { ProgressView() }
@@ -281,7 +281,7 @@ private struct GroupCard: View {
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right").font(.mono(.footnote, .bold)).foregroundStyle(.secondary)
                     }
-                    HStack(spacing: 8) {
+                    Facts {
                         Badge(text: best.quality)
                         if best.isVinyl { Badge(text: "Vinyl") }
                         Availability(find: best)
@@ -357,7 +357,7 @@ private struct FindRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(find.title).lineLimit(2)
                 if isInDownloads { Text(find.folder).font(.mono(.footnote)).foregroundStyle(.secondary).lineLimit(1) }
-                HStack(spacing: 8) {
+                Facts {
                     if find.quality != usual { Badge(text: find.quality) }
                     Text(size)
                 }

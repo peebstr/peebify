@@ -74,13 +74,14 @@ struct ArtistView: View {
             PlayButtons(tracks: tracks).plainRow()
             if !albums.isEmpty { AlbumGrid(albums: albums, showsYear: true).padding(.vertical, 8).plainRow() }
             if !guest.isEmpty {
-                Text("Appears on").font(.mono(.title2, .bold)).accessibilityAddTraits(.isHeader).plainRow()
+                Text("Appears on").sectionTitle().plainRow()
                 TrackRows(tracks: guest)
             }
         }
         .songList()
         .selecting(selection, from: guest)
         .pageTitle(name)
+        .leaves(when: tracks.isEmpty)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 // Only songs on other people's albums are listed here, so there is little to pick from.

@@ -68,6 +68,7 @@ final class Player {
                 ended()
             }.store(in: &observers)
         connectRemote()
+        readOutput()
     }
 
     /// Without a start, it begins with the first song that can play.
@@ -75,7 +76,9 @@ final class Player {
         guard !tracks.isEmpty, start.map(tracks.indices.contains) ?? true else { return }
         let new = shuffled ? tracks.shuffled() : tracks
         guard let first = (shuffled ? nil : start) ?? new.firstIndex(where: library.isPlayable), library.isPlayable(new[first]) else {
-            failure = "Nothing here is on this iPhone, and the server is offline."
+            let problem = "Nothing here is on this iPhone, and the server is offline."
+            // Siri says it. Without a song there's no player to show it.
+            if bySiri { failure = problem } else { library.say(problem, isProblem: true) }
             return
         }
         (queue, ordered, isShuffled) = (new, tracks, shuffled)
@@ -159,14 +162,20 @@ final class Player {
         prepareNext()
     }
 
+    /// There was no queue to add them to.
+    private func start(_ tracks: [Track]) {
+        play(tracks)
+        if current != nil { library.say("Playing now") }
+    }
+
     func playNext(_ tracks: [Track]) {
-        guard current != nil else { return play(tracks) }
+        guard current != nil else { return start(tracks) }
         insert(tracks, at: index + 1)
         library.say(tracks.count == 1 ? "Plays next" : "\(tracks.count) songs play next")
     }
 
     func playLast(_ tracks: [Track]) {
-        guard current != nil else { return play(tracks) }
+        guard current != nil else { return start(tracks) }
         insert(tracks, at: queue.count)
         library.say(tracks.count == 1 ? "Added to queue" : "\(tracks.count) songs added to queue")
     }

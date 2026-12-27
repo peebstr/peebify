@@ -44,7 +44,7 @@ struct StorageView: View {
                                 if song.id == player.current?.id { PlayingIcon() }
                             }
                             .contentShape(.rect)
-                            .trackMenu(song.track, removal: library.importedFile(song.track) == nil ? nil : Removal(title: "Delete from this iPhone", icon: "trash") { deleting = song.id })
+                            .trackMenu(song.track, removal: Removal(title: "Delete from this iPhone", deletes: true) { deleting = song.id })
                             .swipeActions(allowsFullSwipe: false) {
                                 // The destructive role would take the row away before you confirm.
                                 Button("Delete", systemImage: "trash") { deleting = song.id }.tint(.red)
@@ -70,7 +70,8 @@ struct StorageView: View {
         .overlay { if usage == nil { ProgressView() } }
         .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await measure() }
+        // Songs can also be deleted from their info, or finish downloading.
+        .task(id: [library.tracks.count, library.duplicates.count, library.downloads.saved.count]) { await measure() }
     }
 
     private func size(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file)) }

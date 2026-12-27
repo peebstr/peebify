@@ -4,8 +4,6 @@ struct HomeView: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(Router.self) private var router
-    @AppStorage("section") private var section = LibraryView.Section.albums
-    @AppStorage("order") private var order = Order.title
 
     var body: some View {
         @Bindable var router = router
@@ -28,7 +26,7 @@ struct HomeView: View {
 
     private func header(_ title: String) -> some View {
         HStack(spacing: 6) {
-            Text(title).font(.mono(.title2, .bold))
+            Text(title).sectionTitle()
             Image(systemName: "chevron.right").font(.mono(.footnote, .bold)).foregroundStyle(.secondary)
         }
         .padding(.horizontal).frame(minHeight: 44).contentShape(.rect)
@@ -58,16 +56,12 @@ struct HomeView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Mixes").font(.mono(.title2, .bold))
+                    Text("Mixes").sectionTitle()
                     MixGrid()
                 }
                 .padding(.horizontal)
                 VStack(alignment: .leading, spacing: 4) {
-                    Button {
-                        (section, order) = (.albums, .newest)
-                        router.library = NavigationPath()
-                        router.place = .library
-                    } label: { header("Recently added") }
+                    NavigationLink(value: Shelf.newest) { header("Recently added") }
                         .buttonStyle(.plain).accessibilityHint("Opens your newest albums")
                     AlbumRow(albums: Array(library.newestAlbums.prefix(20)))
                 }
@@ -75,6 +69,14 @@ struct HomeView: View {
             .padding(.bottom)
         }
         .refreshable { await library.refresh(force: true) }
+    }
+}
+
+struct NewestView: View {
+    @Environment(Library.self) private var library
+
+    var body: some View {
+        ScrollView { AlbumGrid(albums: Array(library.newestAlbums.prefix(100))).padding() }.pageTitle("Recently added")
     }
 }
 

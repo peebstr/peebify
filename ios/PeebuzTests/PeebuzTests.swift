@@ -561,13 +561,13 @@ final class PeebuzTests: XCTestCase {
 
     @MainActor
     func testKeepsTheQueueWhenNothingCanPlay() {
-        let player = Player(library: Library())
+        let library = Library(), player = Player(library: library)
         let before = player.queue.map(\.id)
         for shuffled in [false, true] {
             player.play([made("Not here", "A")], shuffled: shuffled)
             XCTAssertEqual(player.queue.map(\.id), before)
-            XCTAssertNotNil(player.failure)
-            player.failure = nil
+            XCTAssertNotNil(library.toast)
+            library.toast = nil
         }
     }
 

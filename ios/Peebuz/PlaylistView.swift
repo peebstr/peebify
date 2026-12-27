@@ -58,7 +58,7 @@ private struct PictureRow<Picture: View>: View {
         HStack(spacing: 12) {
             picture.frame(width: 52, height: 52).background(.white.opacity(0.08)).clipShape(.rect(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).lineLimit(1)
+                Text(title).nameLines()
                 if let count { Text("\(count) \(count == 1 ? "song" : "songs")").font(.mono(.footnote)).foregroundStyle(.secondary) }
             }
             Spacer()
@@ -135,7 +135,7 @@ struct PlaylistView: View {
                     TrackButton(track: entry.track, removal: removal) { player.play(tracks, at: position) }
                         .swipeActions(edge: .trailing) {
                             // Rows with their own swipe actions lose the built-in delete.
-                            if let removal { Button("Remove", systemImage: "minus.circle", role: .destructive, action: removal.action).tint(.red) }
+                            if let removal, !selection.isOn { Button("Remove", systemImage: "minus.circle", role: .destructive, action: removal.action).tint(.red) }
                         }
                 }
                 .onDelete(perform: playlist.isReadOnly ? nil : { rows in

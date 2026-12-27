@@ -84,6 +84,29 @@ struct RoomyLabelStyle: LabelStyle {
     }
 }
 
+extension View {
+    func sectionTitle() -> some View { font(.mono(.title2, .bold)).accessibilityAddTraits(.isHeader) }
+
+    /// One line, or two at the largest text sizes, where one would show only a word.
+    func nameLines() -> some View { modifier(NameLines()) }
+}
+
+private struct NameLines: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View { content.lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
+}
+
+/// Short facts side by side, or below each other when the text is too large for that.
+struct Facts<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if typeSize.isAccessibilitySize { VStack(alignment: .leading, spacing: 4) { content } } else { HStack(spacing: 8) { content } }
+    }
+}
+
 /// Makes a plain text button as tall as a finger needs. A frame around the button itself wouldn't.
 struct TappableLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View { Label(configuration).frame(minHeight: 44).contentShape(.rect) }

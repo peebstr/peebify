@@ -351,15 +351,15 @@ final class Library {
     }
 
     /// With something to undo, it stays a little longer.
-    func say(_ text: String, undo: (() -> Void)? = nil) {
+    func say(_ text: String, isProblem: Bool = false, undo: (() -> Void)? = nil) {
         let new = Toast(text: text, undo: undo)
         toast = new
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        UINotificationFeedbackGenerator().notificationOccurred(isProblem ? .warning : .success)
         AccessibilityNotification.Announcement(text).post()
         hiding?.cancel()
         // VoiceOver needs time to get to the button.
         hiding = Task {
-            try? await Task.sleep(for: .seconds(undo == nil ? 2 : UIAccessibility.isVoiceOverRunning ? 15 : 5))
+            try? await Task.sleep(for: .seconds(undo == nil ? isProblem ? 4 : 2 : UIAccessibility.isVoiceOverRunning ? 15 : 5))
             if !Task.isCancelled { toast = nil }
         }
     }

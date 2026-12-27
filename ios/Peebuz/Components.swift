@@ -152,7 +152,7 @@ struct TrackRow: View {
                 // Beside the title, large text would leave no room for it.
                 if typeSize.isAccessibilitySize { details }
             }
-            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            .nameLines()
             Spacer(minLength: 8)
             if !typeSize.isAccessibilitySize { details }
         }

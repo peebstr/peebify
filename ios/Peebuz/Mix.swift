@@ -95,7 +95,7 @@ struct MixView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let tracks, !tracks.isEmpty {
-                    Button("Save as playlist", systemImage: "text.badge.plus") { isSaving = true }
+                    Button("Add to playlist", systemImage: "text.badge.plus") { isSaving = true }
                     OptionsMenu(subject: .mix(mix), tracks: tracks, selection: selection)
                     DownloadButton(tracks: tracks)
                 }

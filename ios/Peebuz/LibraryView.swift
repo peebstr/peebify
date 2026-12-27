@@ -69,9 +69,11 @@ struct LibraryView: View {
                     .accessibilityValue(library.filter.summary)
                 Menu("Options", systemImage: "ellipsis") {
                     if section == .songs { SelectButton(selection: selection) }
-                    SwiftUI.Section("Sort by") {
-                        Picker("Sort by", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.inline).labelsHidden()
+                    // Menus don't show the picker's own title.
+                    Picker("Sort by", selection: $order) {
+                        ForEach(Order.allCases, id: \.self) { Text($0 == .newest ? "Newest first" : "Sort by \($0.rawValue.lowercased())") }
                     }
+                    .pickerStyle(.inline)
                 }
                 .disabled(section == .artists || section == .playlists)
             }
@@ -133,7 +135,7 @@ struct ArtistRow: View {
             HStack(spacing: 12) {
                 Cover(id: (artist.albums.first?.coverTrack ?? artist.songs.first)?.coverID, points: 60).frame(width: 52, height: 52).clipShape(.circle)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(artist.name).lineLimit(1)
+                    Text(artist.name).nameLines()
                     Text(artist.details).font(.mono(.footnote)).foregroundStyle(.secondary)
                 }
             }
@@ -189,7 +191,7 @@ struct AlbumCell: View {
                 .font(.mono(.footnote))
                 .frame(minHeight: 22)
             }
-            .lineLimit(1)
+            .nameLines()
         }
         .buttonStyle(.plain)
         // The artist page is a list, which would add an arrow.
@@ -262,6 +264,7 @@ struct AlbumView: View {
         .songList()
         .selecting(selection, from: album.tracks)
         .pageTitle(album.title, belowHeader: true)
+        .leaves(when: !shown.tracks.contains { library.album(of: $0) != nil })
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
@@ -297,6 +300,7 @@ struct SearchView: View {
     @Environment(Library.self) private var library
     @Environment(Router.self) private var router
     @Environment(Player.self) private var player
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var text = ""
     @State private var selection = Selection()
     @FocusState private var isTyping: Bool
@@ -305,14 +309,15 @@ struct SearchView: View {
         @Bindable var router = router
         NavigationStack(path: $router.search) {
             Group {
-                if text.isEmpty { browse } else { SearchResults(text: text) }
+                if text.isBlank { browse } else { SearchResults(text: text) }
             }
             .scrollDismissesKeyboard(.immediately)
             .selecting(selection, from: library.search(text))
             .tabRoot("Search")
             .libraryDestinations()
-            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, albums, artists, playlists")
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search your library")
             .searchFocused($isTyping)
+            .onChange(of: text) { if text.isBlank { selection.stop() } }
             // The keyboard would cover the player.
             .onChange(of: player.index) { isTyping = false }
             .onChange(of: player.current?.id) { isTyping = false }
@@ -323,8 +328,8 @@ struct SearchView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if !library.genres.isEmpty {
-                    Text("Genres").font(.mono(.title2, .bold))
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                    Text("Genres").sectionTitle()
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 300 : 150), spacing: 12)], spacing: 12) {
                         ForEach(library.genres, id: \.self) { genre in
                             NavigationLink(value: genre) {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -342,7 +347,7 @@ struct SearchView: View {
                         }
                     }
                 } else if !library.albums.isEmpty {
-                    Text("Recently added").font(.mono(.title2, .bold))
+                    Text("Recently added").sectionTitle()
                     AlbumGrid(albums: Array(library.newestAlbums.prefix(10)))
                 }
             }

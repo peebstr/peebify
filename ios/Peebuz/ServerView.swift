@@ -8,6 +8,7 @@ struct ServerView: View {
     @State private var password = ""
     @State private var problem: String?
     @State private var isConnecting = false
+    @State private var confirmsSignOut = false
 
     var body: some View {
         Form {
@@ -25,7 +26,12 @@ struct ServerView: View {
                 Button(isConnecting ? "Connecting…" : "Connect", action: connect).tint(.blue)
                     .disabled(isConnecting || address.isEmpty || user.isEmpty || password.isEmpty)
                 if library.server != nil {
-                    Button("Sign out", role: .destructive) { library.signOut(); dismiss() }
+                    Button("Sign out", role: .destructive) { confirmsSignOut = true }
+                        .confirmationDialog("Sign out of this server?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+                            Button("Sign out", role: .destructive) { library.signOut(); dismiss() }
+                        } message: {
+                            Text("Songs on this iPhone stay. Plays, favorites and playlist changes that haven't reached the server yet are lost.")
+                        }
                 }
             }
             .listRowBackground(Color.white.opacity(0.08))

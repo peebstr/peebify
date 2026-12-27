@@ -249,6 +249,18 @@ final class SoulseekTests: XCTestCase {
         try await until("a second try", 25) { held.count == 2 }
     }
 
+    func testAddressesAreTranslatedOnIPv6Networks() {
+        let start: [UInt8] = [0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0]
+        let prefix = Translation.prefix(in: Data(start + [192, 0, 0, 170]), of: [192, 0, 0, 170])
+        XCTAssertEqual(prefix, Data(start))
+        XCTAssertEqual(IPv6Address(Translation.host("192.0.2.1", prefix))?.rawValue, Data(start + [192, 0, 2, 1]))
+        XCTAssertEqual(Translation.host("192.0.2.1", nil), "192.0.2.1")
+        XCTAssertEqual(Translation.host("127.0.0.1", prefix), "127.0.0.1")
+        // An IPv4 address in disguise, and one that isn't the answer to the question.
+        XCTAssertNil(Translation.prefix(in: Data([UInt8](repeating: 0, count: 10) + [255, 255, 1, 1, 1, 1]), of: [1, 1, 1, 1]))
+        XCTAssertNil(Translation.prefix(in: Data(start + [1, 2, 3, 4]), of: [1, 1, 1, 1]))
+    }
+
     func testCollectsSearchResults() async throws {
         let server = FakeServer()
         UserDefaults.standard.set("127.0.0.1:\(try await server.start())", forKey: "soulseekServer")
@@ -282,6 +294,9 @@ final class SoulseekTests: XCTestCase {
             try await link.send(reply.data + packed)
         }
         try await until("both results show, best first") { client.finds.map(\.user) == ["two", "one"] }
+        client.disconnect()
+        XCTAssert(client.log.last?.contains("2 files from 2 people") == true, client.log.joined(separator: "\n"))
+        XCTAssertFalse(client.log.contains { $0.contains("anything") || $0.contains("taker") })
         searching.cancel()
     }
 }

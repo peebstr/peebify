@@ -4,7 +4,6 @@ struct HomeView: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(Router.self) private var router
-    @State private var showsSettings = false
 
     var body: some View {
         @Bindable var router = router
@@ -14,10 +13,7 @@ struct HomeView: View {
             }
             .navigationTitle("Home")
             .libraryDestinations()
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { showsSettings = true } }
-            }
-            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .settingsButton()
         }
     }
 
@@ -97,13 +93,28 @@ struct EmptyLibrary: View {
     @State private var showsImporter = false
 
     var body: some View {
-        ContentUnavailableView {
-            Label("No music yet", systemImage: "music.note")
-        } description: {
-            Text(library.isSyncing ? "Loading your library…" : "Connect to your server, or add files from this iPhone.")
-        } actions: {
-            Button("Connect to server") { showsServer = true }.buttonStyle(.borderedProminent).tint(.blue)
-            Button("Import files") { showsImporter = true }.tint(.blue)
+        Group {
+            if library.server == nil {
+                Blank(title: "No music yet", icon: "music.note", text: "Connect to your server, or add files from this iPhone.") {
+                    Button("Connect to server") { showsServer = true }.buttonStyle(.borderedProminent).tint(.blue)
+                    Button("Import files") { showsImporter = true }.tint(.blue)
+                }
+            } else if library.isSyncing || !library.hasSynced {
+                VStack(spacing: 14) {
+                    ProgressView().controlSize(.large)
+                    Text("Loading your library…").font(.mono(.title3, .bold))
+                    Text("The first time can take a while.").font(.mono(.footnote)).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Blank(
+                    title: library.isOnline ? "Your server has no songs" : "Can't reach your server", icon: library.isOnline ? "music.note" : "wifi.slash",
+                    text: library.isOnline ? "Add some there, or add files from this iPhone." : "Check that it's on, and your VPN if you use one."
+                ) {
+                    Button("Try again") { Task { await library.refresh(force: true) } }.buttonStyle(.borderedProminent).tint(.blue)
+                    Button("Import files") { showsImporter = true }.tint(.blue)
+                }
+            }
         }
         .sheet(isPresented: $showsServer) { Sheet { ServerView() } }
         .musicImporter(isPresented: $showsImporter)

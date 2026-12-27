@@ -23,15 +23,17 @@ struct MiniPlayer: View {
             .accessibilityIdentifier("mini player")
             .accessibilityHint("Opens the player")
             Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") { player.toggle() }
-                .frame(width: 36, height: 36)
+                .buttonStyle(.icon)
             // Collapsed, there's only room for the title.
             if placement != .inline {
-                Button("Next", systemImage: "forward.fill") { player.next() }.frame(width: 36, height: 36)
+                Button("Next", systemImage: "forward.fill") { player.next() }.buttonStyle(.icon)
             }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .padding(.horizontal, 12)
+        // The system keeps this bar the same height at every text size.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -44,6 +46,8 @@ struct PlayerView: View {
     @State private var showsBitRate = false
     @State private var showsLyrics = false
     @State private var isAdding = false
+    @State private var staleLyrics: String?
+    @State private var lyricsLookups = 0
 
     private var album: Album? { player.current.flatMap(library.album) }
 
@@ -52,50 +56,51 @@ struct PlayerView: View {
         router.open(value)
     }
 
+    private func openArtist() { if let track = player.current { open(track.mainArtist) } }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button("Close", systemImage: "chevron.down") { dismiss() }.frame(width: 44, height: 44)
-                Spacer()
-                Button { if let album { open(album) } } label: {
-                    Text(player.current?.album ?? "").font(.mono(.footnote, .bold)).lineLimit(1).frame(minHeight: 44).contentShape(.rect)
-                }
-                .allowsHitTesting(album != nil)
-                .accessibilityHint("Opens the album")
-                Spacer()
-                Menu {
-                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
-                    if let album {
-                        Button("Go to album", systemImage: "square.stack") { open(album) }
-                        Button("Go to artist", systemImage: "person") { open(album.artist) }
+            VStack(spacing: 0) {
+                HStack {
+                    Button("Close", systemImage: "chevron.down") { dismiss() }.buttonStyle(.icon)
+                    Spacer()
+                    Button { if let album { open(album) } } label: {
+                        Text(player.current?.album ?? "").font(.mono(.footnote, .bold)).lineLimit(1).frame(minHeight: 44).contentShape(.rect)
                     }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
+                    .allowsHitTesting(album != nil)
+                    .accessibilityHint("Opens the album")
+                    Spacer()
+                    Menu {
+                        Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                        if let album {
+                            Button("Go to album", systemImage: "square.stack") { open(album) }
+                            Button("Go to artist", systemImage: "person") { openArtist() }
+                        }
+                        Button("Look up lyrics again", systemImage: "arrow.clockwise") {
+                            staleLyrics = player.current?.id
+                            lyricsLookups += 1
+                            if !showsLyrics { toggleLyrics() }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .accessibilityLabel("More")
                 }
-                .labelStyle(.titleAndIcon)
-                .accessibilityLabel("More")
+                if showsLyrics {
+                    LyricsView(stale: $staleLyrics, lookups: lyricsLookups).padding(.horizontal, 12).padding(.bottom, 12).transition(.opacity)
+                } else {
+                    CoverPager { toggleLyrics() }.padding(.horizontal, -16).padding(.vertical, 12)
+                }
             }
-            if showsLyrics {
-                LyricsView().padding(.horizontal, 12).padding(.bottom, 12).transition(.opacity)
-            } else {
-                Spacer(minLength: 12)
-                Cover(id: player.current?.coverID, points: 400)
-                    .aspectRatio(1, contentMode: .fit)
-                    .clipShape(.rect(cornerRadius: 14))
-                    .padding(.horizontal, 12)
-                    .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
-                    .scaleEffect(player.isPlaying ? 1 : 0.9)
-                    .animation(.spring(duration: 0.4), value: player.isPlaying)
-                    .onTapGesture { toggleLyrics() }
-                Spacer(minLength: 20)
-            }
+            .background { backdrop }
             controls
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
-        .background { backdrop }
+        .background(.black)
         .sheet(isPresented: $showsQueue) {
             QueueView().presentationDetents([.medium, .large]).presentationBackground { Style.sheet }
         }
@@ -108,10 +113,10 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(player.current?.title ?? "").font(.mono(.title2, .bold))
-                    Button { if let album { open(album.artist) } } label: {
+                    SlidingText(text: player.current?.title ?? "").font(.mono(.title2, .bold))
+                    Button(action: openArtist, label: {
                         Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65)).contentShape(.rect)
-                    }
+                    })
                     .allowsHitTesting(album != nil)
                     .accessibilityHint("Opens the artist")
                 }
@@ -121,7 +126,7 @@ struct PlayerView: View {
                     let isFavorite = library.favorites.contains(track.id)
                     Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
                         .font(.mono(.title2))
-                        .frame(width: 44, height: 44)
+                        .buttonStyle(.icon)
                         .contentTransition(.symbolEffect(.replace))
                         .opacity(isFavorite ? 1 : 0.45)
                         .accessibilityValue(isFavorite ? "On" : "Off")
@@ -133,19 +138,22 @@ struct PlayerView: View {
             transport.padding(.vertical, 14)
             HStack {
                 Button("Lyrics", systemImage: "quote.bubble") { toggleLyrics() }
-                    .frame(width: 44, height: 44)
+                    .buttonStyle(.icon)
                     .opacity(showsLyrics ? 1 : 0.45)
                     .accessibilityValue(showsLyrics ? "On" : "Off")
                 Spacer()
                 RoutePicker().frame(width: 44, height: 44).accessibilityLabel("Audio output")
                 Spacer()
-                Button("Queue", systemImage: "list.bullet") { showsQueue = true }.frame(width: 44, height: 44)
+                Button("Queue", systemImage: "list.bullet") { showsQueue = true }.buttonStyle(.icon)
             }
             .font(.mono(.title3))
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 18)
-        .frosted(.rect(cornerRadius: 32))
+        // In line with the cover.
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        // The cover gives way to large text, not the other way around.
+        .fixedSize(horizontal: false, vertical: true)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     private func isResampled(_ track: Track) -> Bool {
@@ -156,10 +164,12 @@ struct PlayerView: View {
         VStack(spacing: 5) {
             if let failure = player.failure {
                 Text(failure).foregroundStyle(.red).multilineTextAlignment(.center)
+            } else if player.isReconnecting {
+                Text("Reconnecting…").foregroundStyle(.white.opacity(0.65))
             } else if let track = player.current.map(library.asPlayed) {
                 Button { showsBitRate.toggle() } label: {
                     Text(track.quality + (showsBitRate && track.bitRate > 0 ? " · \(track.bitRate) kbps" : ""))
-                        .font(.mono(.footnote, .bold))
+                        .font(.mono(.footnote, .bold)).lineLimit(1).minimumScaleFactor(0.6)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
                 }
@@ -179,12 +189,13 @@ struct PlayerView: View {
     }
 
     private var transport: some View {
-        HStack {
-            Button("Previous", systemImage: "backward.fill") { player.previous() }.font(.mono(.title)).frame(maxWidth: .infinity)
+        HStack(spacing: 0) {
+            mode("Shuffle", "shuffle", isOn: player.isShuffled, value: player.isShuffled ? "On" : "Off") { player.toggleShuffle() }
+            Button("Previous", systemImage: "backward.fill") { player.previous() }.font(.mono(.title)).buttonStyle(.wideIcon)
             Button { player.toggle() } label: {
                 ZStack {
                     Circle().fill(.white)
-                    if player.isBuffering {
+                    if player.isBuffering || player.isReconnecting {
                         ProgressView().tint(.black)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
@@ -194,22 +205,77 @@ struct PlayerView: View {
                 .frame(width: 72, height: 72)
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-            Button("Next", systemImage: "forward.fill") { player.next() }.font(.mono(.title)).frame(maxWidth: .infinity)
+            Button("Next", systemImage: "forward.fill") { player.next() }.font(.mono(.title)).buttonStyle(.wideIcon)
+            mode("Repeat", player.repeats == .one ? "repeat.1" : "repeat", isOn: player.repeats != .off,
+                 value: player.repeats == .off ? "Off" : player.repeats == .one ? "One" : "All") { player.cycleRepeat() }
         }
     }
 
+    private func mode(_ title: String, _ icon: String, isOn: Bool, value: String, change: @escaping () -> Void) -> some View {
+        Button(title, systemImage: icon, action: change)
+            .font(.mono(.title3, .bold))
+            .buttonStyle(.icon)
+            .foregroundStyle(isOn ? Style.brightAccent : .white.opacity(0.45))
+            .accessibilityValue(value)
+            .sensoryFeedback(.selection, trigger: value)
+    }
+
+    /// The cover's colors behind it, fading to black where the controls begin.
     private var backdrop: some View {
-        Cover(id: player.current?.coverID, points: 60)
-            .scaledToFill()
-            .blur(radius: 70, opaque: true)
-            .opacity(player.current?.coverID == nil ? 0 : 0.4)
-            .mask(LinearGradient(stops: [
-                .init(color: .clear, location: 0.05), .init(color: .white, location: 0.35),
-                .init(color: .white, location: 0.55), .init(color: .clear, location: 0.85),
-            ], startPoint: .top, endPoint: .bottom))
-            .background(.black)
+        Color.clear
+            .overlay {
+                Cover(id: player.current?.coverID, points: 60)
+                    .scaledToFill()
+                    .blur(radius: 70, opaque: true)
+                    .opacity(player.current?.coverID == nil ? 0 : 0.4)
+            }
+            .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            .padding(.horizontal, -16)
+            .padding(.bottom, -24)
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.6), value: player.current?.coverID)
+            .allowsHitTesting(false)
+    }
+}
+
+/// The queue's covers side by side. Swiping to another one plays it.
+private struct CoverPager: View {
+    @Environment(Player.self) private var player
+    @State private var shown: Int?
+    let tap: () -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(player.queue.indices, id: \.self) { position in
+                    Cover(id: player.queue.indices.contains(position) ? player.queue[position].coverID : nil, points: 400)
+                        .aspectRatio(1, contentMode: .fit)
+                        .clipShape(.rect(cornerRadius: 14))
+                        .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
+                        .scaleEffect(player.isPlaying ? 1 : 0.9)
+                        .animation(.spring(duration: 0.4), value: player.isPlaying)
+                        .onTapGesture(perform: tap)
+                        .padding(.horizontal, 28)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .scrollPosition(id: $shown)
+        .onAppear { shown = player.index }
+        .onChange(of: player.index) { _, index in
+            guard shown != index else { return }
+            // A jump far away would scroll past every cover in between.
+            withAnimation(abs((shown ?? index) - index) == 1 ? .snappy : nil) { shown = index }
+        }
+        .onScrollPhaseChange { old, new in
+            guard new == .idle, old == .decelerating || old == .interacting, let shown, shown != player.index else { return }
+            player.jump(to: shown)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -288,27 +354,6 @@ private struct QueueView: View {
         }
     }
 
-    private var modes: some View {
-        HStack(spacing: 12) {
-            mode("Shuffle", "shuffle", isOn: player.isShuffled, value: player.isShuffled ? "On" : "Off") { player.toggleShuffle() }
-            mode("Repeat", player.repeats == .one ? "repeat.1" : "repeat", isOn: player.repeats != .off,
-                 value: player.repeats == .off ? "Off" : player.repeats == .one ? "One" : "All") { player.cycleRepeat() }
-        }
-        .padding(.horizontal)
-        .padding(.bottom, 8)
-    }
-
-    private func mode(_ title: String, _ icon: String, isOn: Bool, value: String, change: @escaping () -> Void) -> some View {
-        Button(action: change) {
-            Label(title, systemImage: icon).font(.mono(.subheadline, .bold)).labelStyle(.titleAndIcon)
-                .frame(maxWidth: .infinity).padding(.vertical, 10)
-                .foregroundStyle(isOn ? .black : .white)
-                .background(.white.opacity(isOn ? 1 : 0.1), in: .rect(cornerRadius: 12))
-        }
-        .accessibilityValue(value)
-        .sensoryFeedback(.selection, trigger: value)
-    }
-
     private var queue: some View {
         List {
             if let current = player.current {
@@ -324,7 +369,6 @@ private struct QueueView: View {
                 .plainRow()
             } header: { Text("Up next").font(.mono(.footnote, .bold)) }
         }
-        .safeAreaBar(edge: .top) { modes }
     }
 }
 
@@ -340,7 +384,7 @@ struct HistoryList: View {
 
     var body: some View {
         if library.history.isEmpty {
-            ContentUnavailableView("Nothing played yet", systemImage: "clock", description: Text("Songs show up here once you've heard half of them."))
+            Blank("Nothing played yet", "clock", "Songs show up here once you've heard half of them.")
         } else {
             let days = Dictionary(grouping: library.history) { Calendar.current.startOfDay(for: $0.start) }.sorted { $0.key > $1.key }
             List {

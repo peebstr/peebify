@@ -4,6 +4,7 @@ import Network
 /// One TCP connection, to the server or to another user.
 final class Link: @unchecked Sendable {
     struct Closed: LocalizedError { var errorDescription: String? { "The connection closed." } }
+    struct TimedOut: LocalizedError { var errorDescription: String? { "No answer." } }
     struct NoMobileData: LocalizedError { var errorDescription: String? { "Mobile data is off for Peebuz in the Settings app." } }
 
     private let connection: NWConnection
@@ -49,7 +50,12 @@ final class Link: @unchecked Sendable {
                 }
             }
             connection.start(queue: queue)
-            queue.asyncAfter(deadline: .now() + seconds) { [connection] in if !isDone { connection.cancel() } }
+            queue.asyncAfter(deadline: .now() + seconds) { [connection] in
+                guard !isDone else { return }
+                isDone = true
+                connection.cancel()
+                waiting.resume(throwing: TimedOut())
+            }
         }
     }
 
@@ -84,6 +90,12 @@ final class Link: @unchecked Sendable {
     }
 
     func close() { connection.cancel() }
+
+    var usesIPv6: Bool { if case .hostPort(.ipv6, _) = connection.currentPath?.remoteEndpoint { true } else { false } }
+
+    static func reason(_ error: Error) -> String {
+        if case .posix(let code) = error as? NWError { String(cString: strerror(code.rawValue)) } else { error.localizedDescription }
+    }
 }
 
 /// Replies that arrive on another connection, or not at all.

@@ -53,6 +53,18 @@ struct Track: Codable, Hashable, Identifiable {
         return "\(bitDepth)/\(Self.number(sampleRate))"
     }
 
+    /// Includes the album artist, so a song is found whenever its album is.
+    func matches(_ words: [Substring]) -> Bool {
+        let line = [title, artist, album, albumArtist].joined(separator: " ")
+        return words.allSatisfy { line.localizedStandardContains($0) }
+    }
+
+    /// Whose page to open: the album's artist for "A feat. B", otherwise the song's own.
+    var mainArtist: String {
+        let rest = artist.dropFirst(albumArtist.count).first
+        return !albumArtist.isEmpty && artist.hasPrefix(albumArtist) && rest?.isLetter != true ? albumArtist : artist
+    }
+
     static func kHz(_ hertz: Int) -> String { number(hertz) + " kHz" }
 
     static func number(_ hertz: Int) -> String {
@@ -155,6 +167,10 @@ struct Album: Identifiable, Hashable {
         return found
     }
 
+    var year: Int? { tracks.lazy.compactMap(\.year).first }
+
+    static func newestFirst(_ albums: [Album]) -> [Album] { albums.sorted { ($0.year ?? 0) > ($1.year ?? 0) } }
+
     var created: Date { tracks.compactMap(\.created).max() ?? .distantPast }
 
     /// The song whose quality most of the album shares.
@@ -167,8 +183,7 @@ struct Album: Identifiable, Hashable {
     var details: String {
         let minutes = Duration.seconds(max(60, tracks.reduce(0) { $0 + $1.duration }))
             .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
-        let year = tracks.lazy.compactMap(\.year).first.map(String.init)
-        return [year, "\(tracks.count) \(tracks.count == 1 ? "song" : "songs")", minutes].compactMap { $0 }.joined(separator: " · ")
+        return [year.map(String.init), "\(tracks.count) \(tracks.count == 1 ? "song" : "songs")", minutes].compactMap { $0 }.joined(separator: " · ")
     }
 
     var discs: [Range<Int>] {

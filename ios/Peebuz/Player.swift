@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import MediaPlayer
 import Observation
+import UIKit
 
 @MainActor @Observable
 final class Player {
@@ -18,6 +19,8 @@ final class Player {
     private(set) var repeats = Repeat.off
     private(set) var output = ""
     private(set) var outputRate = 0
+    /// A stream broke off, and the player is trying to pick it up again.
+    private(set) var isReconnecting = false
     var failure: String?
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
@@ -33,6 +36,9 @@ final class Player {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var heard = (seconds: 0.0, last: 0.0, since: Date.now, isReported: false)
     @ObservationIgnored private var itemObserver: AnyCancellable?
+    @ObservationIgnored private var recovery: Task<Void, Never>?
+    @ObservationIgnored private var recoveries = 0
+    @ObservationIgnored private var stall: Task<Void, Never>?
 
     init(library: Library) {
         self.library = library
@@ -78,7 +84,7 @@ final class Player {
 
     func resume() {
         guard current != nil else { return }
-        guard let item = av.currentItem, item.status != .failed else { return load(index, at: target) }
+        guard let item = av.currentItem, item.status != .failed, !isReconnecting else { return load(index, at: target ?? heard.last) }
         activateSession()
         av.play()
     }
@@ -165,6 +171,9 @@ final class Player {
         queueChanged()
     }
 
+    /// After songs were deleted. The one playing keeps going.
+    func drop(_ ids: Set<String>) { remove(at: IndexSet(queue.indices.filter { ids.contains(queue[$0].id) })) }
+
     /// Offsets count from the track after the current one.
     func moveUpcoming(from source: IndexSet, to target: Int) {
         var rest = Array(queue[(index + 1)...])
@@ -214,6 +223,7 @@ final class Player {
         guard let current, isPlaying, target == nil else { return }
         let step = time - heard.last
         heard.last = time
+        if heard.seconds > 5 { recoveries = 0 }
         // Seeking doesn't count as listening.
         if step > 0, step < 2 { heard.seconds += step }
         if Int(time) % 10 == 0 { savePlace() }
@@ -226,6 +236,7 @@ final class Player {
     nonisolated static func countsAsPlayed(_ duration: Double) -> Double { duration > 0 ? min(duration / 2, 240) : 240 }
 
     private func load(_ position: Int, at start: Double? = nil) {
+        stopRecovering()
         index = position
         seeks += 1
         target = start
@@ -293,10 +304,47 @@ final class Player {
         isPlaying = av.timeControlStatus != .paused
         isBuffering = av.timeControlStatus == .waitingToPlayAtSpecifiedRate
         publishState()
+        stall?.cancel()
+        guard isBuffering, let current, library.localFile(current) == nil else { return }
+        // A stream over a dead connection can wait forever without an error.
+        stall = Task {
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled, recoveries < 3 { failed(nil) }
+        }
+    }
+
+    private func stopRecovering() {
+        recovery?.cancel()
+        recovery = nil
+        isReconnecting = false
+    }
+
+    /// Loads a broken stream again from where it stopped, once the server answers.
+    private func recover() {
+        let position = index
+        recoveries += 1
+        isReconnecting = true
+        recovery?.cancel()
+        recovery = Task {
+            // iOS suspends the app soon after the sound stops.
+            let extra = UIApplication.shared.beginBackgroundTask()
+            defer { UIApplication.shared.endBackgroundTask(extra) }
+            for pause in [1, 2, 4, 8, 12, 20] {
+                try? await Task.sleep(for: .seconds(pause))
+                guard !Task.isCancelled else { return }
+                await library.checkServer()
+                guard !Task.isCancelled else { return }
+                if library.isOnline { return load(position, at: target ?? heard.last) }
+            }
+            isReconnecting = false
+            failure = "The connection was lost. Press play to try again."
+        }
     }
 
     private func failed(_ error: Error?) {
+        guard !isReconnecting else { return }
         av.pause()
+        if let current, library.localFile(current) == nil, library.server != nil, !Track.isImported(current.id), recoveries < 3 { return recover() }
         failure = error?.localizedDescription ?? "This track isn't on this iPhone, and no server is set up."
         Task { await library.checkServer() }
     }

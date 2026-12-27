@@ -93,10 +93,93 @@ final class PeebuzTests: XCTestCase {
 
         XCTAssertEqual(try Importer.copy([album], to: root), 1)
         XCTAssertEqual(try Importer.copy([album], to: root), 0)
-        let tracks = await Importer.scan(root)
+        let tracks = await Importer.scan(root).values.map(\.track)
         XCTAssertEqual(tracks.map(\.title), ["One"])
         XCTAssertEqual(tracks.first?.number, 1)
         XCTAssertEqual(tracks.first?.importedPath, "Album/1.flac")
+
+        // A file that hasn't changed isn't read again.
+        let first = await Importer.scan(root)
+        let old = try XCTUnwrap(first["Album/1.flac"])
+        var marked = old.track
+        marked.title = "Remembered"
+        let known = ["Album/1.flac": Importer.Known(track: marked, size: old.size, modified: old.modified), "gone.flac": old]
+        let again = await Importer.scan(root, known: known)
+        XCTAssertEqual(again.mapValues(\.track.title), ["Album/1.flac": "Remembered"])
+        let saved = try JSONDecoder().decode(Importer.Index.self, from: JSONEncoder().encode(Importer.Index(files: again)))
+        let reopened = await Importer.scan(root, known: saved.files)
+        XCTAssertEqual(reopened["Album/1.flac"]?.track.title, "Remembered")
+        try flac(rate: 48000, bits: 24, samples: 48000, tags: ["TITLE=Changed"]).write(to: root.appending(path: "Album/1.flac"))
+        let changed = await Importer.scan(root, known: known)
+        XCTAssertEqual(changed["Album/1.flac"]?.track.title, "Changed")
+    }
+
+    func testSearchFindsSongsByAlbumArtist() {
+        let track = Track(id: "1", title: "Song", artist: "Guest", album: "Sampler", albumArtist: "Various Artists", albumID: "b", format: "FLAC")
+        XCTAssert(track.matches(["various", "sampler"]))
+        XCTAssert(track.matches(["guest"]))
+        XCTAssertFalse(track.matches(["various", "other"]))
+    }
+
+    func testGoToArtistFollowsTheSong() {
+        func main(_ artist: String, on albumArtist: String) -> String {
+            Track(id: "1", title: "T", artist: artist, album: "B", albumArtist: albumArtist, albumID: "b", format: "FLAC").mainArtist
+        }
+        XCTAssertEqual(main("Ode feat. Rune", on: "Ode"), "Ode")
+        XCTAssertEqual(main("Ode, Rune", on: "Ode"), "Ode")
+        XCTAssertEqual(main("Odette", on: "Ode"), "Odette")
+        XCTAssertEqual(main("Rune", on: "Various Artists"), "Rune")
+        XCTAssertEqual(main("Rune", on: ""), "Rune")
+    }
+
+    @MainActor func testSelectionKeepsTheOrderYouPicked() {
+        let selection = Selection()
+        let (a, b, c) = (track("a"), track("b"), track("c"))
+        selection.start(with: c)
+        selection.toggle(a)
+        selection.toggle(b)
+        selection.toggle(a)
+        selection.add([a, b, c])
+        XCTAssertEqual(selection.tracks.map(\.id), ["c", "b", "a"])
+        selection.stop()
+        XCTAssert(!selection.isOn && selection.tracks.isEmpty && !selection.contains(a))
+    }
+
+    @MainActor func testMobileDataIsAskedAboutOnce() {
+        let before = UserDefaults.standard.string(forKey: "mobileData")
+        addTeardownBlock { UserDefaults.standard.set(before, forKey: "mobileData") }
+        UserDefaults.standard.removeObject(forKey: "mobileData")
+        let downloads = Downloads()
+        let server = Server(url: URL(string: "http://127.0.0.1:1")!, user: "u", password: "p")
+        downloads.isOnMobileData = true
+        downloads.start([track("mobile-test")], from: server)
+        XCTAssertEqual(downloads.asking?.tracks.map(\.id), ["mobile-test"])
+        XCTAssert(downloads.active.isEmpty)
+        downloads.asking = nil
+        downloads.answer(.refused, for: ([], server))
+        downloads.start([], from: server)
+        XCTAssertNil(downloads.asking)
+        XCTAssert(downloads.isWaitingForWiFi)
+        XCTAssertEqual(Downloads.MobileData(rawValue: UserDefaults.standard.string(forKey: "mobileData")!), .refused)
+    }
+
+    func testReadsArtists() throws {
+        let json = #"{"artists":[{"strArtist":"Bjork","strBiography":"Singer","strArtistThumb":null}]}"#
+        let reply = try JSONDecoder().decode(ArtistInfo.Reply.self, from: Data(json.utf8))
+        XCTAssertEqual(ArtistInfo.best(reply, name: "björk")?.strBiography, "Singer")
+        XCTAssertNil(ArtistInfo.best(reply, name: "Bjorn"))
+        XCTAssertNil(ArtistInfo.best(try JSONDecoder().decode(ArtistInfo.Reply.self, from: Data(#"{"artists":null}"#.utf8)), name: "x"))
+    }
+
+    func testDuplicatesAreListedOnce() {
+        func copy(_ id: String, rate: Int, seconds: Double = 100, artist: String = "A") -> Track {
+            Track(id: id, title: "T", artist: artist, album: "B", albumArtist: artist, albumID: "b", duration: seconds, format: "FLAC", bitDepth: 16, sampleRate: rate, importedPath: id)
+        }
+        let found = Library.unique([copy("cd", rate: 44100), copy("live", rate: 44100, seconds: 200), copy("hd", rate: 96000), copy("cd2", rate: 44100, seconds: 101)])
+        XCTAssertEqual(found.tracks.map(\.id), ["hd", "live"])
+        XCTAssertEqual(found.others.map(\.copy.id), ["cd", "cd2"])
+        XCTAssertEqual(found.others.map(\.of), ["hd", "hd"])
+        XCTAssertEqual(Library.unique([copy("1", rate: 1, artist: "Unknown Artist"), copy("2", rate: 1, artist: "Unknown Artist")]).tracks.count, 2)
     }
 
     func testReadsLRC() {
@@ -124,6 +207,14 @@ final class PeebuzTests: XCTestCase {
         let records = try JSONDecoder().decode([LRCLIB.Record].self, from: Data(json.utf8))
         XCTAssertEqual(LRCLIB.best(records, duration: 200)?.lines.first?.text, "right")
         XCTAssertNil(LRCLIB.best(records, duration: 230))
+    }
+
+    func testSyncedLyricsBeatAnExactPlainMatch() {
+        let (plain, synced) = (Lyrics(text: "words"), Lyrics(text: "[00:01.00]words"))
+        XCTAssertEqual(LRCLIB.better(plain, synced), synced)
+        XCTAssertEqual(LRCLIB.better(plain, Lyrics(text: "other")), plain)
+        XCTAssertEqual(LRCLIB.better(plain, nil), plain)
+        XCTAssertEqual(LRCLIB.better(nil, plain), plain)
     }
 
     func testDecodesServerLyrics() throws {
@@ -462,7 +553,6 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(plays.songs["dusty"], Plays(count: 3, last: ago(100)))
         func ids(_ mix: Mix) -> [String] { mix.tracks(from: tracks, plays: plays.songs, now: now).map(\.id) }
         XCTAssertEqual(ids(.mostPlayed), ["loved", "dusty"])
-        XCTAssertEqual(ids(.recentlyAdded), ["dusty", "loved", "new", "old"])
         XCTAssertEqual(ids(.forgotten), ["dusty"])
         XCTAssertEqual(ids(.neverPlayed), ["new", "old"])
     }

@@ -4,6 +4,8 @@
 <dict>
 	<key>UIBackgroundModes</key>
 	<array><string>audio</string></array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array><string>$(PRODUCT_BUNDLE_IDENTIFIER).downloads</string></array>
 	<key>UIAppFonts</key>
 	<array>
 		<string>JetBrainsMono-Regular.ttf</string>

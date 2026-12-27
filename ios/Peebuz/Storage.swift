@@ -5,6 +5,7 @@ enum Storage {
     static let downloads = folder("Downloads")
     static let artwork = folder("Artwork")
     static let lyrics = folder("Lyrics")
+    static let artists = folder("Artists")
     static let incoming = folder("Incoming")
     static let queue = URL.applicationSupportDirectory.appending(path: "queue.json")
     static let history = URL.applicationSupportDirectory.appending(path: "history.json")
@@ -12,6 +13,7 @@ enum Storage {
     static let plays = URL.applicationSupportDirectory.appending(path: "plays.json")
     static let playlists = URL.applicationSupportDirectory.appending(path: "playlists.json")
     static let edits = URL.applicationSupportDirectory.appending(path: "edits.json")
+    static let known = URL.applicationSupportDirectory.appending(path: "imported.json")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 
     private static func folder(_ name: String) -> URL {
@@ -67,6 +69,11 @@ enum Artwork {
         return cache
     }()
     private static var loading: [String: Task<Data?, Never>] = [:]
+
+    /// A cover that's already loaded, without waiting.
+    static func ready(_ coverID: String?, points: CGFloat) -> UIImage? {
+        coverID.flatMap { cache.object(forKey: "\($0)@\(Int(points))" as NSString) }
+    }
 
     static func image(_ coverID: String?, points: CGFloat, server: Server?) async -> UIImage? {
         guard let coverID else { return nil }

@@ -18,12 +18,11 @@ struct PlayCounts: Codable, Equatable {
 }
 
 enum Mix: String, CaseIterable {
-    case mostPlayed = "Most played", recentlyAdded = "Recently added", forgotten = "Forgotten", neverPlayed = "Never played"
+    case mostPlayed = "Most played", forgotten = "Forgotten", neverPlayed = "Never played"
 
     var icon: String {
         switch self {
         case .mostPlayed: "flame.fill"
-        case .recentlyAdded: "sparkles"
         case .forgotten: "clock.arrow.circlepath"
         case .neverPlayed: "circle.dashed"
         }
@@ -32,7 +31,6 @@ enum Mix: String, CaseIterable {
     var hint: String {
         switch self {
         case .mostPlayed: "Songs you play show up here."
-        case .recentlyAdded: "Your newest songs show up here."
         case .forgotten: "Songs you played at least 3 times, but not in the last 3 months."
         case .neverPlayed: "You've played everything."
         }
@@ -40,36 +38,37 @@ enum Mix: String, CaseIterable {
 
     func tracks(from tracks: [Track], plays: [String: Plays], now: Date = .now) -> [Track] {
         func count(_ track: Track) -> Int { plays[track.id]?.count ?? 0 }
-        func newest(_ tracks: [Track]) -> [Track] { tracks.sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) } }
         switch self {
         case .mostPlayed: return Array(tracks.filter { count($0) > 0 }.sorted { count($0) > count($1) }.prefix(50))
-        case .recentlyAdded: return Array(newest(tracks).prefix(50))
         case .forgotten:
             return tracks.filter { track in
                 count(track) >= 3 && plays[track.id]?.last.map { now.timeIntervalSince($0) > 90 * 86400 } ?? false
             }
             .sorted { count($0) > count($1) }
-        case .neverPlayed: return newest(tracks.filter { count($0) == 0 })
+        case .neverPlayed: return tracks.filter { count($0) == 0 }.sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
         }
     }
 }
 
 struct MixGrid: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-            ForEach(Mix.allCases, id: \.self) { mix in
-                NavigationLink(value: mix) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Image(systemName: mix.icon).foregroundStyle(.secondary)
-                        Text(mix.rawValue).font(.mono(.subheadline, .medium)).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .frosted(.rect(cornerRadius: 16), interactive: true)
-                }
-            }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
+            NavigationLink(value: Shelf.favorites) { tile("Favorites", "heart.fill") }
+            ForEach(Mix.allCases, id: \.self) { mix in NavigationLink(value: mix) { tile(mix.rawValue, mix.icon) } }
         }
         .buttonStyle(.plain)
+    }
+
+    private func tile(_ title: String, _ icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(.secondary)
+            Text(title).font(.mono(.subheadline, .medium)).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .frosted(.rect(cornerRadius: 16), interactive: true)
     }
 }
 
@@ -77,6 +76,7 @@ struct MixView: View {
     @Environment(Library.self) private var library
     @State private var tracks: [Track]?
     @State private var isSaving = false
+    @State private var selection = Selection()
     let mix: Mix
 
     var body: some View {
@@ -87,8 +87,9 @@ struct MixView: View {
             }
         }
         .songList()
+        .selecting(selection, from: tracks ?? [])
         .overlay {
-            if tracks?.isEmpty == true { ContentUnavailableView("Nothing here yet", systemImage: mix.icon, description: Text(mix.hint)) }
+            if tracks?.isEmpty == true { Blank("Nothing here yet", mix.icon, mix.hint) }
         }
         .navigationTitle(mix.rawValue)
         .navigationBarTitleDisplayMode(.inline)
@@ -96,6 +97,7 @@ struct MixView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let tracks, !tracks.isEmpty {
                     Button("Save as playlist", systemImage: "text.badge.plus") { isSaving = true }
+                    SelectButton(selection: selection)
                     DownloadButton(tracks: tracks)
                 }
             }

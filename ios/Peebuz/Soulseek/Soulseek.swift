@@ -59,6 +59,24 @@ final class Soulseek {
         }
     }
 
+    /// Keeps downloads going while the app is closed.
+    @ObservationIgnored var keeper: DownloadKeeper?
+    /// Which results to show.
+    var wanted = UserDefaults.standard.value(Wanted.self, for: "soulseekWanted") ?? Wanted() {
+        didSet {
+            UserDefaults.standard.save(wanted, for: "soulseekWanted")
+            Task { await show() }
+        }
+    }
+    private(set) var recent = UserDefaults.standard.stringArray(forKey: "soulseekRecent") ?? [] {
+        didSet { UserDefaults.standard.set(recent, forKey: "soulseekRecent") }
+    }
+
+    struct Wanted: Codable, Equatable {
+        var lossless = false, ready = false
+        func matches(_ find: Find) -> Bool { (!lossless || find.isLossless) && (!ready || find.hasSlot) }
+    }
+
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var server: Link?
     @ObservationIgnored private var listener: NWListener?
@@ -92,19 +110,41 @@ final class Soulseek {
     /// People with search results who couldn't connect here. Popular searches bring thousands.
     @ObservationIgnored private var callers: [Caller] = []
 
+    /// Turns IPv4 addresses into ones this network can reach. Nil when they work as they are.
+    @ObservationIgnored private var prefix: Data?
+    /// What the connection did, to find out why something failed. No names, addresses or searches, so it can be shared.
+    private(set) var log: [String] = []
+    @ObservationIgnored private var tally = Tally()
+
+    /// How people with results were reached during a search.
+    private struct Tally {
+        var asked = 0, reached = 0, came = 0, answered = 0
+        var failures: [String: Int] = [:]
+    }
+
     private struct Caller { let user, kind, host: String, port: UInt16, token: UInt32 }
 
     init(library: Library) {
         self.library = library
         monitor.pathUpdateHandler = { [weak self] path in
-            // Tailscale's interface stays the same when Wi-Fi changes to mobile data.
+            // A VPN's interface stays the same when Wi-Fi changes to mobile data.
             let name = path.status == .satisfied ? path.availableInterfaces.first { $0.type != .other }?.name ?? "other" : ""
-            Task { @MainActor in self?.networkChanged(to: name) }
+            let kinds = path.availableInterfaces.map { "\($0.name) (\($0.type))" }.joined(separator: ", ")
+            let text = "Network: \(kinds.isEmpty ? "none" : kinds). Addresses: \(Translation.interfaces())"
+            Task { @MainActor in
+                self?.note(text)
+                self?.networkChanged(to: name)
+            }
         }
         monitor.start(queue: .main)
     }
 
     deinit { monitor.cancel() }
+
+    private func note(_ text: String) {
+        log.append("\(Date.now.formatted(.dateTime.hour().minute().second())) \(text)")
+        if log.count > 300 { log.removeFirst(100) }
+    }
 
     // MARK: Connection
 
@@ -136,11 +176,13 @@ final class Soulseek {
                     try await session(account, usesSpare: usesSpare)
                 } catch let error as Refused {
                     status = .failed(error.text)
+                    note("Refused: \(error.text)")
                     break
                 } catch {
                     guard !Task.isCancelled else { return }
                     if status == .online { pause = 2 } else { usesSpare.toggle() }
                     status = .failed(error.localizedDescription)
+                    note("Lost the server: \(Link.reason(error))")
                 }
                 guard !Task.isCancelled else { return }
                 dropConnections()
@@ -196,7 +238,7 @@ final class Soulseek {
         answers.failAll(closed)
         catalogs.failAll(closed)
         for index in downloads.indices where downloads[index].isActive { downloads[index].state = Self.disconnected }
-        updateIdleTimer()
+        activityChanged()
     }
 
     /// Asked for again once online.
@@ -208,7 +250,17 @@ final class Soulseek {
         let address = (UserDefaults.standard.string(forKey: "soulseekServer") ?? usual).split(separator: ":")
         let link = Link(host: String(address[0]), port: UInt16(address.last ?? "") ?? 2242)
         server = link
+        prefix = nil
+        note("Connecting to port \(address.last ?? "")")
+        let translating = Task {
+            let found = await Translation.prefix()
+            guard !Task.isCancelled, server === link else { return }
+            prefix = found
+            note(found == nil ? "IPv4 addresses are used as they are" : "IPv4 addresses are translated to IPv6")
+        }
+        defer { translating.cancel() }
         try await link.open()
+        note("Reached the server over \(link.usesIPv6 ? "IPv6" : "IPv4")")
         let limit = Task {
             try await Task.sleep(for: .seconds(15))
             link.close()
@@ -232,7 +284,9 @@ final class Soulseek {
                 guard !isRejected else { throw Refused(text: Self.explain(try message.string())) }
                 try Keychain.save(account, "soulseek")
                 // Without a port of its own, Peebuz still connects out to others.
-                let port = (try? await listen()) ?? 2234
+                let own = try? await listen()
+                let port = own ?? 2234
+                note(own == nil ? "Signed in, but can't take connections" : "Signed in, taking connections on port \(port)")
                 var wait = Packet(2)
                 wait.add(UInt32(port))
                 try await link.send(wait.framed)
@@ -273,6 +327,7 @@ final class Soulseek {
             let (user, kind) = (try message.string(), try message.string())
             let (address, port, token) = (try message.u32(), try message.u32(), try message.u32())
             guard kind != "D" else { return }
+            if isSearching { tally.asked += 1 }
             let caller = Caller(user: user, kind: kind, host: Self.host(address), port: UInt16(truncatingIfNeeded: port), token: token)
             if isBusy(with: user) || kind == "F" {
                 Task { await callBack(caller) }
@@ -364,6 +419,7 @@ final class Soulseek {
             case 0: if !pierced.finish(try hello.u32(), .success(link)) { link.close() }
             case 1:
                 let (user, kind) = (try hello.string(), try hello.string())
+                if isSearching { tally.came += 1 }
                 if kind == "P" { adopt(link, user) } else if kind == "F" { await receive(link, from: user) } else { link.close() }
             default: link.close()
             }
@@ -394,16 +450,18 @@ final class Soulseek {
             callNext()
         }
         let (user, kind, token) = (caller.user, caller.kind, caller.token)
-        let link = Link(host: caller.host, port: caller.port)
+        let link = Link(host: Translation.host(caller.host, prefix), port: caller.port)
         do {
             try await link.open(within: isBusy(with: user) ? 10 : 5)
             var hello = Packet()
             hello.add(UInt8(0))
             hello.add(token)
             try await link.send(hello.framed)
+            tally.reached += 1
             if kind == "P" { adopt(link, user) } else { await receive(link, from: user) }
         } catch {
             link.close()
+            tally.failures[Link.reason(error), default: 0] += 1
             var failed = Packet(1001)
             failed.add(token)
             failed.add(user)
@@ -456,7 +514,7 @@ final class Soulseek {
             return try await pierced.wait(for: token, seconds: 25) {
                 dialing.insert(token)
                 Task {
-                    let direct = Link(host: address.host, port: address.port)
+                    let direct = Link(host: Translation.host(address.host, prefix), port: address.port)
                     var hello = Packet()
                     hello.add(UInt8(1))
                     hello.add(account?.user ?? "")
@@ -468,11 +526,18 @@ final class Soulseek {
                         guard pierced.isWaiting({ $0 == token }) else { throw Link.Closed() }
                         try await direct.send(hello.framed)
                         if !pierced.finish(token, .success(direct)) { direct.close() }
-                    } catch { direct.close() }
+                        note("Reached someone directly")
+                    } catch {
+                        direct.close()
+                        note("Couldn't reach someone directly: \(Link.reason(error))")
+                    }
                     dialing.remove(token)
                 }
             }
-        } catch is Waiters<UInt32, Link>.TimedOut { throw Unreachable() }
+        } catch is Waiters<UInt32, Link>.TimedOut {
+            note("They couldn't connect here either")
+            throw Unreachable()
+        }
     }
 
     private func adopt(_ link: Link, _ user: String) {
@@ -509,6 +574,7 @@ final class Soulseek {
             let reply = try await Self.unpack(message.rest)
             if reply.token == searchToken, isSearching, found.count < Self.enough {
                 found += reply.finds
+                tally.answered += 1
                 heard = .now
             }
             // Hundreds of these stay open otherwise.
@@ -616,6 +682,10 @@ final class Soulseek {
     func search(_ text: String) async {
         let words = text.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty, account != nil else { return }
+        recent = Array(([words] + recent.filter { $0.localizedCaseInsensitiveCompare(words) != .orderedSame }).prefix(10))
+        if isSearching { stopSearching() }
+        tally = Tally()
+        note("Search started")
         let mine = nextToken()
         searchToken = mine
         (finds, groups, found, callers, isSearching) = ([], [], [], [], true)
@@ -638,20 +708,33 @@ final class Soulseek {
             }
             if found.count != ranked {
                 ranked = found.count
-                (finds, groups) = await Self.rank(found)
+                await show()
             }
         }
         if searchToken == mine { stopSearching() }
     }
 
     private func stopSearching() {
+        if isSearching {
+            let failures = tally.failures.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
+            note("Search ended: \(found.count) files from \(tally.answered) people. \(tally.asked) asked to be called, \(tally.reached) reached, \(tally.came) came here. Failed: \(failures.isEmpty ? "none" : failures)")
+        }
         question = nil
         isSearching = false
         callers = []
     }
 
-    @concurrent private static func rank(_ finds: [Find]) async -> ([Find], [FindGroup]) {
-        let ranked = Array(Find.ranked(finds).prefix(2000))
+    func forgetSearches() { recent = [] }
+
+    private func show() async {
+        let (token, wanted) = (searchToken, wanted)
+        let ranked = await Self.rank(found, wanted)
+        // A newer search or filter shows its own.
+        if token == searchToken, wanted == self.wanted { (finds, groups) = ranked }
+    }
+
+    @concurrent private static func rank(_ finds: [Find], _ wanted: Wanted) async -> ([Find], [FindGroup]) {
+        let ranked = Array(Find.ranked(wanted == Wanted() ? finds : finds.filter(wanted.matches)).prefix(2000))
         return (ranked, FindGroup.grouped(ranked))
     }
 
@@ -665,7 +748,7 @@ final class Soulseek {
             downloads.insert(Download(find: find), at: 0)
             if downloads.count > 500, let old = downloads.lastIndex(where: { !$0.isActive }) { downloads.remove(at: old) }
         }
-        updateIdleTimer()
+        activityChanged()
         Task {
             do {
                 let link = try await reach(find.user, "P")
@@ -684,12 +767,32 @@ final class Soulseek {
         return checked(saved)
     }
 
+    private static let gone = Download.State.failed("No longer on this iPhone")
+
+    /// Songs you deleted aren't failures.
+    var failures: [Download] {
+        downloads.filter { if case .failed = $0.state { $0.state != Self.gone } else { false } }
+    }
+
+    func retryFailures() { failures.reversed().forEach { download($0.find) } }
+
+    func deleteFromPhone(_ tracks: [Track]) async {
+        for track in tracks {
+            // The other copies would take its place in the library.
+            for copy in library.duplicates where copy.of == track.id { library.deleteFromPhone(copy.copy) }
+            library.deleteFromPhone(track)
+        }
+        await library.rescan()
+        checkFiles()
+        await updateShares()
+    }
+
     private static func checked(_ downloads: [Download]) -> [Download] {
         downloads.map { download in
             let file = Storage.imports.appending(path: download.find.safePath)
             guard download.state == .done, !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return download }
             var missing = download
-            missing.state = .failed("No longer on this iPhone")
+            missing.state = gone
             missing.verdict = nil
             return missing
         }
@@ -708,18 +811,20 @@ final class Soulseek {
     func cancel(_ download: Download) {
         downloads.removeAll { $0.id == download.id }
         try? FileManager.default.removeItem(at: Self.partial(download.find))
-        updateIdleTimer()
+        activityChanged()
     }
 
     private func update(_ user: String, _ path: String, _ change: (inout Download) -> Void) {
         guard let index = downloads.firstIndex(where: { $0.find.user == user && $0.find.path == path }) else { return }
         change(&downloads[index])
-        updateIdleTimer()
+        activityChanged()
     }
 
-    /// iOS stops transfers when the screen locks.
-    private func updateIdleTimer() {
-        UIApplication.shared.isIdleTimerDisabled = downloads.contains(where: \.isActive)
+    private func activityChanged() {
+        keeper?.update(downloads)
+        // Without the background task, iOS stops transfers when the screen locks.
+        let staysAwake = downloads.contains(where: \.isActive) && keeper?.isRunning != true
+        if UIApplication.shared.isIdleTimerDisabled != staysAwake { UIApplication.shared.isIdleTimerDisabled = staysAwake }
     }
 
     private static func partial(_ find: Find) -> URL {

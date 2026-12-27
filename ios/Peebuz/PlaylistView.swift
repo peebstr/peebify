@@ -46,18 +46,30 @@ struct PlaylistList: View {
 
 struct FavoritesView: View {
     @Environment(Library.self) private var library
+    @State private var selection = Selection()
 
     var body: some View {
         let shown = library.filtered(library.favoriteTracks)
         List {
             if library.filter.isOn { FilterLine().buttonStyle(.plain).plainRow() }
-            PlayButtons(tracks: shown).plainRow()
+            if !shown.isEmpty { PlayButtons(tracks: shown).plainRow() }
             TrackRows(tracks: shown)
         }
         .songList()
+        .selecting(selection, from: shown)
         .overlay {
-            if shown.isEmpty {
-                ContentUnavailableView("No favorites here", systemImage: "heart", description: Text("Tap the heart in the player to add a song."))
+            if library.favoriteTracks.isEmpty {
+                Blank("No favorites yet", "heart", "Tap the heart in the player to add a song.")
+            } else if shown.isEmpty {
+                Blank("None match your filters", "line.3.horizontal.decrease", "Clear the filters to see all your favorites.")
+            }
+        }
+        .toolbar {
+            if !shown.isEmpty {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    SelectButton(selection: selection)
+                    DownloadButton(tracks: shown)
+                }
             }
         }
         .navigationTitle("Favorites")
@@ -73,6 +85,7 @@ struct PlaylistView: View {
     @State private var isNaming = false
     @State private var confirmsDelete = false
     @State private var name = ""
+    @State private var selection = Selection()
     let id: UUID
 
     var body: some View {
@@ -82,9 +95,7 @@ struct PlaylistView: View {
             List {
                 PlayButtons(tracks: tracks).plainRow()
                 ForEach(Array(entries.enumerated()), id: \.offset) { position, entry in
-                    Button { player.play(tracks, at: position) } label: { TrackRow(track: entry.track) }
-                        .disabled(!library.isPlayable(entry.track))
-                        .trackMenu(entry.track)
+                    TrackButton(track: entry.track) { player.play(tracks, at: position) }
                         .swipeActions(edge: .trailing) {
                             // Rows with their own swipe actions lose the built-in delete.
                             if !playlist.isReadOnly {
@@ -104,9 +115,10 @@ struct PlaylistView: View {
             .songList()
             .buttonStyle(.plain)
             .environment(\.editMode, $editMode)
+            .selecting(selection, from: tracks)
             .overlay {
                 if entries.isEmpty {
-                    ContentUnavailableView("No songs yet", systemImage: "music.note.list", description: Text("Hold a song and tap Add to playlist."))
+                    Blank("No songs yet", "music.note.list", "Hold a song and tap Add to playlist.")
                 }
             }
             .navigationTitle(playlist.name)
@@ -117,9 +129,10 @@ struct PlaylistView: View {
                         Button("Done") { withAnimation { editMode = .inactive } }.tint(.blue)
                     } else {
                         DownloadButton(tracks: tracks)
-                        if !playlist.isReadOnly {
-                            Menu("Options", systemImage: "ellipsis") {
-                                Button("Edit songs", systemImage: "arrow.up.arrow.down") { withAnimation { editMode = .active } }
+                        Menu("Options", systemImage: "ellipsis") {
+                            SelectButton(selection: selection)
+                            if !playlist.isReadOnly {
+                                Button("Reorder or remove", systemImage: "arrow.up.arrow.down") { withAnimation { selection.stop(); editMode = .active } }
                                 Button("Rename", systemImage: "pencil") { name = playlist.name; isNaming = true }
                                 Button("Delete playlist", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                             }
@@ -142,7 +155,7 @@ struct PlaylistView: View {
                 }
             } message: { Text("The songs stay in your library.") }
         } else {
-            ContentUnavailableView("This playlist is gone", systemImage: "music.note.list")
+            Blank("This playlist is gone", "music.note.list")
         }
     }
 
@@ -154,6 +167,7 @@ struct PlaylistPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     let tracks: [Track]
+    var added: () -> Void = {}
 
     var body: some View {
         NavigationStack {
@@ -161,7 +175,9 @@ struct PlaylistPicker: View {
                 Section {
                     HStack {
                         TextField("New playlist", text: $name).onSubmit(create)
-                        Button("Create", action: create).tint(.blue).disabled(name.isBlank)
+                        Button(action: create) { Text("Create").frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
+                            .buttonStyle(.borderless).tint(.blue).disabled(name.isBlank)
+                            .padding(.vertical, -10)
                     }
                 }
                 .listRowBackground(Color.white.opacity(0.08))
@@ -171,6 +187,7 @@ struct PlaylistPicker: View {
                         Button {
                             library.changePlaylists { $0.add(tracks, to: playlist.id) }
                             dismiss()
+                            added()
                         } label: {
                             HStack {
                                 Text(playlist.name).lineLimit(1)
@@ -196,6 +213,7 @@ struct PlaylistPicker: View {
         guard !name.isBlank else { return }
         library.changePlaylists { $0.create(name, tracks) }
         dismiss()
+        added()
     }
 }
 

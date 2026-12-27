@@ -44,10 +44,12 @@ extension Lyrics {
     static let onlineKey = "onlineLyrics"
 
     /// Prefers synced lyrics over plain ones, and your own over LRCLIB's. Nil when nobody has any.
-    @concurrent static func find(_ track: Track, file: URL?, server: Server?) async throws -> Lyrics? {
+    /// `again` ignores saved lyrics, unless nothing else turns up.
+    @concurrent static func find(_ track: Track, file: URL?, server: Server?, again: Bool = false) async throws -> Lyrics? {
         let name = SHA256.hash(data: Data(track.id.utf8)).map { String(format: "%02x", $0) }.joined()
         let saved = Storage.lyrics.appending(path: name + ".json")
-        if let data = try? Data(contentsOf: saved), let lyrics = try? JSONDecoder().decode(Lyrics.self, from: data) { return lyrics }
+        let old = (try? Data(contentsOf: saved)).flatMap { try? JSONDecoder().decode(Lyrics.self, from: $0) }
+        if let old, !again { return old }
 
         var own = file.flatMap(embedded)
         if own?.isSynced != true, track.importedPath == nil, let found = try? await server?.lyrics(track), own == nil || found.isSynced {
@@ -55,7 +57,7 @@ extension Lyrics {
         }
         var result = own
         if own?.isSynced != true {
-            guard UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true else { return own }
+            guard UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true else { return own ?? old }
             do {
                 if let found = try await LRCLIB.lyrics(track), own == nil || found.isSynced { result = found }
             } catch {
@@ -64,7 +66,7 @@ extension Lyrics {
             }
         }
         if let result { try? JSONEncoder().encode(result).write(to: saved, options: .atomic) }
-        return result
+        return result ?? old
     }
 
     private static func embedded(in file: URL) -> Lyrics? {
@@ -90,10 +92,19 @@ enum LRCLIB {
         let song = ["track_name": track.title, "artist_name": track.artist]
         var exact = song.merging(["album_name": track.album]) { $1 }
         if track.duration >= 1 { exact["duration"] = "\(Int(track.duration.rounded()))" }
-        if let found = try await fetch(Record.self, "get", exact)?.lyrics { return found }
-        guard track.duration >= 1 else { return nil }
-        return best(try await fetch([Record].self, "search", song) ?? [], duration: track.duration)
+        let first = try await fetch(Record.self, "get", exact)?.lyrics
+        // Empty lines are an instrumental, which has nothing better to look for.
+        if let first, first.isSynced || first.lines.isEmpty { return first }
+        guard track.duration >= 1 else { return first }
+        do { return better(first, best(try await fetch([Record].self, "search", song) ?? [], duration: track.duration)) }
+        catch {
+            if let first { return first }
+            throw error
+        }
     }
+
+    /// The exact match, unless only the other one is synced.
+    static func better(_ exact: Lyrics?, _ other: Lyrics?) -> Lyrics? { exact == nil || other?.isSynced == true ? other : exact }
 
     /// The length has to match, or a live version or remix would slip in.
     static func best(_ records: [Record], duration: Double) -> Lyrics? {

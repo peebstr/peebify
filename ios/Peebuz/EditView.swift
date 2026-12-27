@@ -115,3 +115,100 @@ struct EditView: View {
         dismiss()
     }
 }
+
+/// Changes what an album's imported songs have in common.
+struct AlbumEditView: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var artist: String
+    @State private var cover: Data?
+    @State private var matches: [MusicBrainz.Match]?
+    @State private var isBusy = false
+    @State private var problem: String?
+    let album: Album
+
+    init(album: Album) {
+        self.album = album
+        _title = State(initialValue: album.title)
+        _artist = State(initialValue: album.artist)
+    }
+
+    var body: some View {
+        Sheet {
+            Form {
+                Section {
+                    Group {
+                        if let cover, let image = UIImage(data: cover) { Image(uiImage: image).resizable().scaledToFill() }
+                        else { Cover(id: album.coverTrack.coverID, points: 140) }
+                    }
+                    .frame(width: 140, height: 140).clipShape(.rect(cornerRadius: 12))
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+                }
+                Section {
+                    LabeledContent("Album") { TextField("Album", text: $title).multilineTextAlignment(.trailing).autocorrectionDisabled() }
+                    LabeledContent("Artist") { TextField("Artist", text: $artist).multilineTextAlignment(.trailing).autocorrectionDisabled() }
+                } footer: { Text(scope) }
+                .listRowBackground(Color.white.opacity(0.08))
+                Section {
+                    Button(isBusy ? "Looking…" : "Find on MusicBrainz") { Task { await find() } }.disabled(isBusy).tint(.blue)
+                    if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
+                    if let matches, matches.isEmpty { Text("No matches.").font(.mono(.footnote)).foregroundStyle(.secondary) }
+                    ForEach((matches ?? []).prefix(15)) { match in
+                        Button { Task { await use(match) } } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(match.album)
+                                Text([match.albumArtist, match.year].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.mono(.footnote)).foregroundStyle(.secondary)
+                            }
+                            .lineLimit(2)
+                        }
+                    }
+                } footer: { Text("Sends the title and artist of the first song to MusicBrainz.") }
+                .listRowBackground(Color.white.opacity(0.08))
+            }
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .navigationTitle("Edit album")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        library.edit(album, title: title, artist: artist, cover: cover)
+                        dismiss()
+                    }
+                    .tint(.blue).disabled(title.isEmpty || artist.isEmpty || isBusy)
+                }
+            }
+        }
+    }
+
+    private var scope: String {
+        let count = album.tracks.count { $0.importedPath != nil }
+        let songs = "Changes \(count) \(count == 1 ? "song" : "songs") in Peebuz. The files keep their own tags."
+        return count == album.tracks.count ? songs : songs + " Songs from your server stay as they are."
+    }
+
+    private func find() async {
+        isBusy = true
+        defer { isBusy = false }
+        problem = nil
+        let song = album.tracks[0]
+        do {
+            var seen: Set<String> = []
+            var found: [MusicBrainz.Match] = []
+            for match in try await MusicBrainz.find(title: song.title, artist: song.artist, duration: song.duration) where seen.insert(match.release).inserted {
+                found.append(match)
+            }
+            matches = found
+        } catch { problem = error.localizedDescription }
+    }
+
+    private func use(_ match: MusicBrainz.Match) async {
+        (title, artist) = (match.album, match.albumArtist)
+        isBusy = true
+        defer { isBusy = false }
+        if let found = await MusicBrainz.cover(match.release), UIImage(data: found) != nil { cover = found }
+    }
+}

@@ -17,6 +17,7 @@ struct SettingsView: View {
     @Environment(Library.self) private var library
     @Environment(Soulseek.self) private var soulseek
     @AppStorage(Lyrics.onlineKey) private var onlineLyrics = true
+    @AppStorage(ArtistInfo.onlineKey) private var onlineArtists = true
     @State private var showsImporter = false
 
     var body: some View {
@@ -33,9 +34,23 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
+                    Toggle("Download on Wi-Fi only", systemImage: "wifi", isOn: Binding {
+                        library.downloads.mobileData != .allowed
+                    } set: { library.downloads.mobileData = $0 ? .refused : .allowed }).tint(.green)
+                } footer: {
+                    Text("For downloads from your server. Hotspots count as mobile data.")
+                }
+                .listRowBackground(Color.white.opacity(0.08))
+                Section {
                     Toggle("Lyrics from LRCLIB", systemImage: "quote.bubble", isOn: $onlineLyrics).tint(.green)
                 } footer: {
                     Text("LRCLIB gets the title, artist, album and length of songs whose lyrics you open or that you download.")
+                }
+                .listRowBackground(Color.white.opacity(0.08))
+                Section {
+                    Toggle("Artists from TheAudioDB", systemImage: "person", isOn: $onlineArtists).tint(.green)
+                } footer: {
+                    Text("TheAudioDB gets the name of an artist when you open their page.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
             }
@@ -59,6 +74,21 @@ struct SettingsView: View {
 
     private func row(_ title: String, _ icon: String, _ value: String) -> some View {
         LabeledContent { Text(value) } label: { Label(title, systemImage: icon) }
+    }
+}
+
+extension View {
+    /// In the same corner of every tab.
+    func settingsButton() -> some View { modifier(SettingsButton()) }
+}
+
+private struct SettingsButton: ViewModifier {
+    @State private var isOpen = false
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { isOpen = true } } }
+            .sheet(isPresented: $isOpen) { SettingsView() }
     }
 }
 

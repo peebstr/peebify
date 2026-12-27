@@ -20,9 +20,9 @@ struct SoulseekView: View {
     @State private var hasSearched = false
     @State private var shown = Self.batch
     private static let batch = 40
-    @State private var showsSettings = false
     @State private var showsSignIn = false
     @State private var showsMessages = false
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -36,10 +36,9 @@ struct SoulseekView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Messages", systemImage: soulseek.unread > 0 ? "envelope.badge" : "envelope") { showsMessages = true }
-                    Button("Settings", systemImage: "gearshape") { showsSettings = true }
                 }
             }
-            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .settingsButton()
             .sheet(isPresented: $showsSignIn) { Sheet { SoulseekSettings() } }
             .sheet(isPresented: $showsMessages) { SoulseekMessages() }
         }
@@ -47,11 +46,7 @@ struct SoulseekView: View {
     }
 
     private var signedOut: some View {
-        ContentUnavailableView {
-            Label("Not signed in", systemImage: "point.3.connected.trianglepath.dotted")
-        } description: {
-            Text("Search other people's music and share your own.")
-        } actions: {
+        Blank(title: "Not signed in", icon: "point.3.connected.trianglepath.dotted", text: "Search other people's music and share your own.") {
             Button("Sign in") { showsSignIn = true }.buttonStyle(.borderedProminent).tint(.blue)
         }
     }
@@ -84,16 +79,50 @@ struct SoulseekView: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Song, album or artist")
+        .searchFocused($isTyping)
+        .searchSuggestions { if text.isEmpty, hasSearched { recent } }
         .autocorrectionDisabled()
-        .onSubmit(of: .search) {
-            page = .search
-            hasSearched = true
-            shown = Self.batch
-            Task { [text] in await soulseek.search(text) }
+        .onSubmit(of: .search, search)
+    }
+
+    private func search() {
+        page = .search
+        hasSearched = true
+        shown = Self.batch
+        isTyping = false
+        Task { [text] in await soulseek.search(text) }
+    }
+
+    private var recent: some View {
+        ForEach(soulseek.recent, id: \.self) { words in
+            Button { text = words; search() } label: {
+                Label(words, systemImage: "clock").lineLimit(1).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
         }
     }
 
+    private var filters: some View {
+        @Bindable var soulseek = soulseek
+        return HStack(spacing: 10) {
+            Toggle("Lossless", isOn: $soulseek.wanted.lossless).tint(soulseek.wanted.lossless ? .blue : .gray)
+            Toggle("Ready now", isOn: $soulseek.wanted.ready).tint(soulseek.wanted.ready ? .blue : .gray)
+        }
+        .toggleStyle(.button)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .font(.mono(.footnote, .bold))
+    }
+
     @ViewBuilder private var results: some View {
+        if !hasSearched, !soulseek.recent.isEmpty {
+            HStack {
+                Text("Recent searches").font(.mono(.title2, .bold))
+                Spacer()
+                Button("Clear") { soulseek.forgetSearches() }.buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.footnote))
+            }
+            recent
+        }
         if hasSearched {
             HStack {
                 Text("Results").font(.mono(.title2, .bold))
@@ -101,8 +130,10 @@ struct SoulseekView: View {
                 Spacer()
                 if soulseek.isSearching { ProgressView() }
             }
+            filters
             if soulseek.finds.isEmpty, !soulseek.isSearching, soulseek.status == .online {
-                Text("Nothing found. Soulseek's server ignores searches for some artists without saying so.")
+                Text(soulseek.wanted == .init() ? "Nothing found. Soulseek's server ignores searches for some artists without saying so."
+                    : "Nothing found with these filters.")
                     .font(.mono(.footnote)).foregroundStyle(.secondary)
             }
             ForEach(soulseek.groups.prefix(shown)) { GroupCard(group: $0) }
@@ -115,6 +146,11 @@ struct SoulseekView: View {
     @ViewBuilder private var downloads: some View {
         if soulseek.downloads.isEmpty {
             Text("Nothing downloaded yet.").foregroundStyle(.secondary)
+        }
+        let failed = soulseek.failures.count
+        if failed > 1 {
+            Button("Try all \(failed) again", systemImage: "arrow.clockwise") { soulseek.retryFailures() }
+                .buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.subheadline, .bold)).frame(minHeight: 32)
         }
         ForEach(soulseek.downloads) { FindRow(find: $0.find, isInDownloads: true) }
         if soulseek.downloads.contains(where: { $0.state == .done }) {
@@ -154,11 +190,7 @@ private struct CatalogView: View {
             if let catalog {
                 FolderView(catalog: catalog, folder: catalog.start)
             } else if let problem {
-                ContentUnavailableView {
-                    Label("Couldn't open this", systemImage: "folder.badge.questionmark")
-                } description: {
-                    Text(problem)
-                } actions: {
+                Blank(title: "Couldn't open this", icon: "folder.badge.questionmark", text: problem) {
                     Button("Try again") { self.problem = nil }.buttonStyle(.borderedProminent).tint(.blue)
                 }
             } else {
@@ -215,7 +247,7 @@ private struct FolderView: View {
             .padding()
         }
         .overlay {
-            if folders.isEmpty, files.isEmpty { ContentUnavailableView("Nothing to play here", systemImage: "folder") }
+            if folders.isEmpty, files.isEmpty { Blank("Nothing to play here", "folder") }
         }
         .navigationTitle(folder.isEmpty ? catalog.user : Catalog.name(folder))
         .navigationBarTitleDisplayMode(.inline)
@@ -422,6 +454,12 @@ struct SoulseekSettings: View {
                 Text("Anyone on Soulseek can browse and download every song stored on this iPhone while Peebuz is open. This uses mobile data when you're away from Wi-Fi.")
             }
             .listRowBackground(Color.white.opacity(0.08))
+            Section {
+                NavigationLink("Connection log") { SoulseekLog() }
+            } footer: {
+                Text("Shows why searches or downloads fail. It has no names, addresses or searches in it, and is cleared when Peebuz closes.")
+            }
+            .listRowBackground(Color.white.opacity(0.08))
         }
         .scrollContentBackground(.hidden)
         .navigationTitle("Soulseek")
@@ -436,6 +474,22 @@ struct SoulseekSettings: View {
         case .connecting: Text("Connecting…")
         default: Text("A new name creates an account. Soulseek sends the password unencrypted, so don't reuse one.")
         }
+    }
+}
+
+private struct SoulseekLog: View {
+    @Environment(Soulseek.self) private var soulseek
+
+    var body: some View {
+        let text = soulseek.log.joined(separator: "\n")
+        ScrollView {
+            Text(text).font(.mono(.caption)).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .navigationTitle("Connection log")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ShareLink(item: text) }
     }
 }
 
@@ -460,7 +514,7 @@ private struct SoulseekMessages: View {
             .scrollContentBackground(.hidden)
             .overlay {
                 if soulseek.messages.isEmpty {
-                    ContentUnavailableView("No messages", systemImage: "envelope", description: Text("Users who refuse a download often say why here."))
+                    Blank("No messages", "envelope", "Users who refuse a download often say why here.")
                 }
             }
             .navigationTitle("Messages")

@@ -29,15 +29,44 @@ enum Importer {
         return added
     }
 
-    // shortcut: every launch reads every imported file's header again, cache by modification date past a few thousand files
-    static func scan(_ root: URL = Storage.imports) async -> [Track] {
-        var tracks: [Track] = []
+    struct Known: Codable, Equatable {
+        let track: Track
+        let size: Int
+        let modified: Date
+    }
+
+    /// Raise the number when tracks save something new, so every file is read again.
+    struct Index: Codable {
+        static let current = 1
+        var version = Self.current
+        var files: [String: Known]
+    }
+
+    static func saved() -> [String: Known] {
+        guard let data = try? Data(contentsOf: Storage.known), let index = try? JSONDecoder().decode(Index.self, from: data),
+              index.version == Index.current else { return [:] }
+        return index.files
+    }
+
+    /// Only reads files that are new or have changed. By path.
+    static func scan(_ root: URL = Storage.imports, known: [String: Known] = [:]) async -> [String: Known] {
+        var found: [String: Known] = [:]
+        let base = root.resolvingSymlinksInPath().path(percentEncoded: false)
         for file in audioFiles(under: root) {
-            let path = String(file.resolvingSymlinksInPath().path(percentEncoded: false)
-                .trimmingPrefix(root.resolvingSymlinksInPath().path(percentEncoded: false)))
-            tracks.append(await read(file, path: path))
+            let path = String(file.resolvingSymlinksInPath().path(percentEncoded: false).trimmingPrefix(base))
+            let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let (size, modified) = (values?.fileSize ?? 0, values?.contentModificationDate ?? .distantPast)
+            if let old = known[path], old.size == size, abs(old.modified.timeIntervalSince(modified)) < 0.01, hasCover(old.track) {
+                found[path] = old
+            } else {
+                found[path] = Known(track: await read(file, path: path), size: size, modified: modified)
+            }
         }
-        return tracks
+        return found
+    }
+
+    private static func hasCover(_ track: Track) -> Bool {
+        track.coverID.map { FileManager.default.fileExists(atPath: Storage.artworkFile($0).path(percentEncoded: false)) } ?? true
     }
 
     private static func audioFiles(under url: URL) -> [URL] {

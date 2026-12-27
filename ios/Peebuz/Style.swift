@@ -31,7 +31,29 @@ extension View {
     func plainRow() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.init(top: 7, leading: 16, bottom: 7, trailing: 16)) }
 }
 
+/// An icon you can tap anywhere in its 44 points. A frame around a plain button doesn't make it any bigger to the finger.
+struct IconButtonStyle: ButtonStyle {
+    var maxWidth: CGFloat?
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minWidth: 44, maxWidth: maxWidth, minHeight: 44)
+            .contentShape(.rect)
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+extension ButtonStyle where Self == IconButtonStyle {
+    static var icon: Self { .init() }
+    static var wideIcon: Self { .init(maxWidth: .infinity) }
+}
+
 enum Style {
+    /// The song that's playing, and things that are on.
+    static let accent = Color(red: 0.77, green: 0.71, blue: 1)
+    /// For thin icons, which look darker than text.
+    static let brightAccent = Color(red: 0.84, green: 0.76, blue: 1)
+
     static var sheet: some View { Rectangle().fill(.ultraThinMaterial).overlay(.black.opacity(0.6)) }
 
     @MainActor static func apply() {

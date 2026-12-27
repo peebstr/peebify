@@ -5,6 +5,10 @@ struct LyricsView: View {
 
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
+    /// The song to look up again instead of showing what's saved.
+    @Binding var stale: String?
+    /// Goes up with every new request.
+    let lookups: Int
     @State private var phase = Phase.loading
     @State private var active: Int?
     @State private var lastTouch = Date.distantPast
@@ -19,7 +23,7 @@ struct LyricsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: player.current?.id) { await follow() }
+        .task(id: "\(lookups) \(player.current?.id ?? "")") { await follow() }
     }
 
     private func list(_ lyrics: Lyrics) -> some View {
@@ -63,8 +67,10 @@ struct LyricsView: View {
         active = nil
         lastTouch = .distantPast
         guard let track = player.current else { return }
+        let again = stale == track.id
+        stale = nil
         do {
-            guard let lyrics = try await Lyrics.find(track, file: library.localFile(track), server: library.server) else {
+            guard let lyrics = try await Lyrics.find(track, file: library.localFile(track), server: library.server, again: again) else {
                 if !Task.isCancelled { phase = .missing("No lyrics found.") }
                 return
             }

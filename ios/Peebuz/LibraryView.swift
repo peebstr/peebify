@@ -7,7 +7,6 @@ struct LibraryView: View {
     @Environment(Router.self) private var router
     @AppStorage("section") private var section = Section.albums
     @AppStorage("order") private var order = Order.title
-    @State private var showsSettings = false
     @State private var showsFilter = false
 
     var body: some View {
@@ -20,7 +19,7 @@ struct LibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .libraryDestinations()
             .toolbar { toolbar }
-            .sheet(isPresented: $showsSettings) { SettingsView() }
+            .settingsButton()
             .sheet(isPresented: $showsFilter) { FilterView() }
         }
     }
@@ -37,7 +36,7 @@ struct LibraryView: View {
         .refreshable { await library.refresh(force: true) }
         .overlay {
             if library.filter.isOn, section != .playlists, library.filteredAlbums().isEmpty {
-                ContentUnavailableView("No songs match", systemImage: "line.3.horizontal.decrease")
+                Blank("No songs match", "line.3.horizontal.decrease")
             }
         }
         .safeAreaBar(edge: .top) {
@@ -66,7 +65,6 @@ struct LibraryView: View {
                     .accessibilityValue(library.filter.summary)
             }
         }
-        ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { showsSettings = true } }
     }
 }
 
@@ -76,6 +74,7 @@ private struct SongList: View {
     let tracks: [Track]
     let order: Order
     @State private var shown: (tracks: [Track], parts: [Order.Part]) = ([], [])
+    @State private var selection = Selection()
 
     var body: some View {
         List {
@@ -85,6 +84,8 @@ private struct SongList: View {
         }
         .songList()
         .listSectionIndexVisibility(order != .newest && tracks.count > 30 ? .visible : .hidden)
+        .selecting(selection, from: shown.tracks)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SelectButton(selection: selection) } }
         .task(id: Request(tracks: tracks, order: order)) {
             let sorted = await Self.sort(tracks, by: order)
             if !Task.isCancelled { shown = sorted }
@@ -143,11 +144,13 @@ struct FilterLine: View {
 }
 
 struct AlbumGrid: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let albums: [Album]
+    var showsYear = false
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20) {
-            ForEach(albums) { AlbumCell(album: $0) }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 300 : 150), spacing: 16, alignment: .top)], spacing: 20) {
+            ForEach(albums) { AlbumCell(album: $0, showsYear: showsYear) }
         }
     }
 }
@@ -155,6 +158,8 @@ struct AlbumGrid: View {
 struct AlbumCell: View {
     let album: Album
     var showsQuality = true
+    /// Instead of the artist, on the artist's own page.
+    var showsYear = false
 
     var body: some View {
         NavigationLink(value: album) {
@@ -165,7 +170,7 @@ struct AlbumCell: View {
                     .padding(.bottom, 6)
                 Text(album.title).font(.mono(.subheadline, .medium))
                 HStack(spacing: 6) {
-                    Text(album.artist).foregroundStyle(.secondary)
+                    Text(showsYear ? album.year.map(String.init) ?? "" : album.artist).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                     if showsQuality, album.typical.isHiRes { Badge(text: album.typical.badge).layoutPriority(1) }
                 }
@@ -184,6 +189,8 @@ private struct AlbumMenu: ViewModifier {
     @Environment(Player.self) private var player
     @Environment(Router.self) private var router
     @State private var isAdding = false
+    @State private var isEditing = false
+    @State private var confirmsDelete = false
     let album: Album
 
     func body(content: Content) -> some View {
@@ -199,33 +206,28 @@ private struct AlbumMenu: ViewModifier {
                 if !missing.isEmpty, let server = library.server, library.isOnline {
                     Button("Download", systemImage: "arrow.down") { library.downloads.start(missing, from: server) }
                 }
+                if album.tracks.contains(where: library.downloads.isActive) {
+                    Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel(album.tracks) }
+                }
                 if album.tracks.contains(where: { library.downloads.file($0) != nil }) {
                     Button("Remove downloads", systemImage: "trash", role: .destructive) { library.downloads.remove(album.tracks) }
                 }
+                if album.tracks.contains(where: { $0.importedPath != nil }) {
+                    Button("Edit album", systemImage: "pencil") { isEditing = true }
+                }
+                if album.tracks.contains(where: { library.importedFile($0) != nil }) {
+                    Button("Delete from this iPhone", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                }
             }
+            .deletion(of: album.tracks.filter { library.importedFile($0) != nil }, isPresented: $confirmsDelete)
+            .sheet(isPresented: $isEditing) { AlbumEditView(album: album) }
             .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: album.tracks) }
-    }
-}
-
-struct ArtistView: View {
-    @Environment(Library.self) private var library
-    let name: String
-
-    var body: some View {
-        let albums = library.albums.filter { $0.artist == name }
-        ScrollView {
-            VStack(spacing: 20) {
-                PlayButtons(tracks: albums.flatMap(\.tracks))
-                AlbumGrid(albums: albums)
-            }
-            .padding()
-        }
-        .navigationTitle(name)
     }
 }
 
 struct GenreView: View {
     @Environment(Library.self) private var library
+    @State private var selection = Selection()
     let genre: Genre
 
     var body: some View {
@@ -235,6 +237,8 @@ struct GenreView: View {
             TrackRows(tracks: tracks)
         }
         .songList()
+        .selecting(selection, from: tracks)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SelectButton(selection: selection) } }
         .navigationTitle(genre.name)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -243,11 +247,13 @@ struct GenreView: View {
 struct AlbumView: View {
     @Environment(Library.self) private var library
     @State private var isAdding = false
+    @State private var isEditing = false
+    @State private var selection = Selection()
     let shown: Album
 
     var body: some View {
         // The library may have changed since this opened.
-        let album = library.album(of: shown.tracks[0]) ?? shown
+        let album = shown.tracks.lazy.compactMap(library.album).first ?? shown
         let typical = library.asPlayed(album.typical)
         let discs = album.discs
         List {
@@ -260,7 +266,7 @@ struct AlbumView: View {
                     Text(album.title).font(.mono(.title2, .bold)).multilineTextAlignment(.center)
                     ArtistButton(name: album.artist)
                     Text(album.details).font(.mono(.footnote)).foregroundStyle(.secondary)
-                    Text(typical.quality).font(.mono(.footnote, .bold))
+                    Text(typical.quality).font(.mono(.footnote, .bold)).lineLimit(1).minimumScaleFactor(0.6)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
                         .padding(.top, 4)
@@ -278,13 +284,21 @@ struct AlbumView: View {
             }
         }
         .songList()
+        .selecting(selection, from: album.tracks)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                Menu("Options", systemImage: "ellipsis") {
+                    SelectButton(selection: selection)
+                    if album.tracks.contains(where: { $0.importedPath != nil }) {
+                        Button("Edit album", systemImage: "pencil") { isEditing = true }
+                    }
+                }
                 DownloadButton(tracks: album.tracks)
             }
         }
+        .sheet(isPresented: $isEditing) { AlbumEditView(album: album) }
         .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: album.tracks) }
     }
 }
@@ -310,7 +324,10 @@ private struct ArtistButton: View {
 struct SearchView: View {
     @Environment(Library.self) private var library
     @Environment(Router.self) private var router
+    @Environment(Player.self) private var player
     @State private var text = ""
+    @State private var selection = Selection()
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         @Bindable var router = router
@@ -319,9 +336,15 @@ struct SearchView: View {
                 if text.isEmpty { browse } else { SearchResults(text: text) }
             }
             .scrollDismissesKeyboard(.immediately)
+            .selecting(selection, from: library.search(text))
             .navigationTitle("Search")
+            .settingsButton()
             .libraryDestinations()
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, albums, artists")
+            .searchFocused($isTyping)
+            // The keyboard would cover the player.
+            .onChange(of: player.index) { isTyping = false }
+            .onChange(of: player.current?.id) { isTyping = false }
         }
     }
 
@@ -356,7 +379,7 @@ struct SearchView: View {
         }
         .overlay {
             if library.albums.isEmpty {
-                ContentUnavailableView("Search your library", systemImage: "magnifyingglass", description: Text("Songs, albums and artists."))
+                Blank("Search your library", "magnifyingglass", "Songs, albums and artists.")
             }
         }
     }
@@ -397,7 +420,7 @@ private struct SearchResults: View {
             if !results.isEmpty { Section { TrackRows(tracks: results) } header: { header("Songs") } }
         }
         .songList()
-        .overlay { if results.isEmpty { ContentUnavailableView.search(text: text) } }
+        .overlay { if results.isEmpty { Blank("No results", "magnifyingglass", "Nothing in your library matches \"\(text)\".") } }
     }
 
     private func header(_ title: String) -> some View { Text(title).font(.mono(.footnote, .bold)) }

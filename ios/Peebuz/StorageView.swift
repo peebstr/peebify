@@ -3,7 +3,9 @@ import SwiftUI
 struct StorageView: View {
     @Environment(Library.self) private var library
     @Environment(Soulseek.self) private var soulseek
+    @Environment(Player.self) private var player
     @State private var usage: Storage.Usage?
+    @State private var deleting: String?
 
     var body: some View {
         List {
@@ -29,15 +31,29 @@ struct StorageView: View {
                     ForEach(usage.songs) { song in
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(song.track.title)
+                                Text(song.track.title).foregroundStyle(song.id == player.current?.id ? Style.accent : .white)
+                                if library.duplicates.contains(where: { $0.copy.id == song.id }) {
+                                    Text("Duplicate · \(song.track.badge)").font(.mono(.footnote)).foregroundStyle(.orange)
+                                }
                                 Text(song.track.artist).font(.mono(.footnote)).foregroundStyle(.secondary)
                             }
                             .lineLimit(1)
                             Spacer(minLength: 8)
                             Text(size(song.size)).font(.mono(.footnote)).foregroundStyle(.secondary)
+                            if song.id == player.current?.id { PlayingIcon() }
                         }
                         .swipeActions(allowsFullSwipe: false) {
-                            Button("Delete", systemImage: "trash", role: .destructive) { delete(song) }.tint(.red)
+                            // The destructive role would take the row away before you confirm.
+                            Button("Delete", systemImage: "trash") { deleting = song.id }.tint(.red)
+                        }
+                        .confirmationDialog(
+                            "Delete \"\(song.track.title)\" from this iPhone?",
+                            isPresented: Binding { deleting == song.id } set: { if !$0 { deleting = nil } }, titleVisibility: .visible
+                        ) {
+                            Button("Delete", role: .destructive) { delete(song) }
+                        } message: {
+                            Text(library.importedFile(song.track) == nil ? "You can download it from your server again."
+                                : "This can't be undone. Songs on your server stay there.")
                         }
                     }
                 } header: { Text("Largest first") } footer: {
@@ -56,7 +72,7 @@ struct StorageView: View {
     private func size(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file)) }
 
     private func measure() async {
-        usage = await Storage.usage(library.tracks.compactMap { track in library.localFile(track).map { (track, $0) } })
+        usage = await Storage.usage((library.tracks + library.duplicates.map(\.copy)).compactMap { track in library.localFile(track).map { (track, $0) } })
     }
 
     private func delete(_ song: Storage.Usage.Song) {

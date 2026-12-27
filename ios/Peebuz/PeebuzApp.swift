@@ -15,7 +15,9 @@ struct PeebuzApp: App {
         _library = State(initialValue: library)
         let player = Player(library: library)
         _player = State(initialValue: player)
-        _soulseek = State(initialValue: Soulseek(library: library))
+        let soulseek = Soulseek(library: library)
+        soulseek.keeper = DownloadKeeper()
+        _soulseek = State(initialValue: soulseek)
         AppDependencyManager.shared.add(dependency: SpokenRequest(library: library, player: player))
     }
 
@@ -66,6 +68,14 @@ struct RootView: View {
         }
         .alert("Peebuz", isPresented: Binding { notice != nil } set: { if !$0 { library.message = nil; library.downloads.failure = nil } }) {
         } message: { Text(notice ?? "") }
+        .alert(
+            "Download on mobile data?", isPresented: Binding { library.downloads.asking != nil } set: { if !$0 { library.downloads.asking = nil } },
+            presenting: library.downloads.asking
+        ) { asked in
+            Button("Download now") { library.downloads.answer(.allowed, for: asked) }
+            Button("Wait for Wi-Fi") { library.downloads.answer(.refused, for: asked) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Peebuz remembers your answer. You can change it in Settings.") }
     }
 
     private var notice: String? { library.message ?? library.downloads.failure }

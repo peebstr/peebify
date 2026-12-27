@@ -6,19 +6,21 @@ An iPhone music player for FLAC files on your own [Navidrome](https://www.navidr
 
 I wanted to see what I was listening to, so the player shows the format, bit depth and sample rate under the seek bar (`FLAC · 24-bit · 48 kHz`). If the phone converts the song to another rate for your headphones or speaker, that shows below it.
 
-Files are streamed as they are and never transcoded. You can download songs or whole albums, or import your own from the Files app. The queue, shuffle, repeat, AirPlay and lock screen controls are there too, and Peebuz remembers the queue and your place in it.
+Files are streamed as they are and never transcoded. If the connection drops, Peebuz picks the song up from the same spot when the server answers again. You can download songs, albums, playlists, or everything by an artist, or import your own files from the Files app. Downloads from your server wait for Wi-Fi unless you allow mobile data, and Peebuz asks the first time. The queue, shuffle, repeat, AirPlay and lock screen controls are there too, and Peebuz remembers the queue and your place in it.
 
 Favorites sync with Navidrome. Songs you play for half their length, or four minutes, are added to your play counts there and to the history next to the queue. Anything you play or favorite while the server is off is sent later.
 
 Playlists sync with Navidrome too, and you can change them while the server is off. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them. If the same playlist was changed in both places, you get both versions.
 
-Home has what you played and added last, and four mixes that fill themselves: most played, recently added, forgotten and never played. They use Navidrome's play counts, so plays from other apps count too. Filters narrow the library by quality, genre, date added, and whether a song is on the phone.
+Home has what you played and added last, your favorites, and three mixes that fill themselves: most played, forgotten and never played. They use Navidrome's play counts, so plays from other apps count too. Filters narrow the library by quality, genre, date added, and whether a song is on the phone.
 
-Swipe a song right to queue it, or hold a song or album for more. Tap the artist or album name in the player to open it.
+Swipe a song right to queue it, or hold a song or album for more. To add several songs to a playlist at once, tap the checkmark above a list and pick them. In the player, swipe the cover to change songs, and tap the artist or album name to open it.
 
-Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings.
+Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings. If the lyrics are wrong or not synced, the player's menu can look them up again.
 
-Hold an imported song to correct its title, artist, album or cover, by hand or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title and artist there. The corrections stay in Peebuz, and the file isn't changed. Storage, in Settings, lists the songs on the phone by size so you can delete some.
+An artist's page lists their albums by year and the songs they appear on. The photo and biography come from [TheAudioDB](https://www.theaudiodb.com), which gets the artist's name when you open the page. It finds artists by name only, so it doesn't know everyone and can mix up two with the same name. You can turn this off in Settings too.
+
+Hold an imported song to correct its title, artist, album or cover, by hand or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title and artist there. You can correct a whole album at once too. The corrections stay in Peebuz, and the file isn't changed. The same menu shares the file or deletes it. Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other.
 
 Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
 
@@ -30,7 +32,8 @@ A few things to know about it:
 
 - Soulseek sends your password unencrypted, so use one you don't use anywhere else. People you connect to can see your IP address.
 - Sharing is off until you turn it on. It then shares every song stored on the phone while Peebuz is running. Others can browse and download them, but their searches won't find them yet.
-- Transfers can stop when you leave the app, and they fail if both sides are behind a router that blocks incoming connections.
+- Downloads ask iOS to keep running when you leave the app, and show their progress on the lock screen. iOS can still stop them. They fail if both sides are behind a router that blocks incoming connections.
+- On mobile data, others can't connect to you, so you only get results from people you can connect to. If searches or downloads fail, the connection log in Settings, Soulseek shows why.
 - Only download and share music you have the right to.
 
 There is no CarPlay app. This is a personal project, and it has had little testing outside the iOS simulator, and only with a small library.

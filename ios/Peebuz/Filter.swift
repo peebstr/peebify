@@ -51,9 +51,9 @@ struct FilterView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Quality", selection: $library.filter.quality) { ForEach(Filter.Quality.allCases, id: \.self) { Text($0.rawValue) } }
-                    Picker("Where", selection: $library.filter.place) { ForEach(Filter.Place.allCases, id: \.self) { Text($0.rawValue) } }
-                    Picker("Added", selection: $library.filter.added) { ForEach(Filter.Added.allCases, id: \.self) { Text($0.rawValue) } }
+                    choice("Quality", $library.filter.quality)
+                    choice("Where", $library.filter.place)
+                    choice("Added", $library.filter.added)
                 } footer: { Text("Hi-res is 24-bit or above 48 kHz.") }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section("Genre") {
@@ -86,5 +86,20 @@ struct FilterView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackground { Style.sheet }
+    }
+
+    /// A menu picker always shows its value in the system font.
+    private func choice<Value: RawRepresentable<String> & CaseIterable & Hashable>(_ title: String, _ value: Binding<Value>) -> some View {
+        LabeledContent(title) {
+            Menu {
+                Picker(title, selection: value) { ForEach(Array(Value.allCases), id: \.self) { Text($0.rawValue) } }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(value.wrappedValue.rawValue)
+                    Image(systemName: "chevron.up.chevron.down").font(.mono(.caption2))
+                }
+                .font(.mono(.body)).foregroundStyle(.secondary).contentShape(.rect)
+            }
+        }
     }
 }

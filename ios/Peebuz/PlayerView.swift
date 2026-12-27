@@ -100,9 +100,10 @@ struct PlayerView: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
         .background(.black)
+        .toasts(alignment: .top, inset: 52, isCovered: showsQueue)
         .onChange(of: router.opened) { dismiss() }
         .sheet(isPresented: $showsQueue) {
-            QueueView().presentationDetents([.medium, .large]).presentationBackground(.black)
+            QueueView().toasts().presentationDetents([.medium, .large]).presentationBackground(.black)
         }
         .sheet(item: $info) { SongInfo(shown: $0) }
         .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: player.current.map { [$0] } ?? []).labelStyle(.automatic) }
@@ -339,7 +340,6 @@ private struct QueueView: View {
                 case .history: HistoryList()
                 }
             }
-            .buttonStyle(.plain)
             .songList()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -364,12 +364,14 @@ private struct QueueView: View {
             Section {
                 ForEach(Array(player.queue.enumerated().dropFirst(start)), id: \.offset) { position, track in
                     Button { player.jump(to: position) } label: { TrackRow(track: track) }
-                        .trackMenu(track, removal: Removal(title: "Remove from queue") { player.remove(at: [position]) })
+                        // On the list it would turn off the swipes.
+                        .buttonStyle(.plain)
+                        .trackMenu(track, removal: Removal(title: "Remove from queue") { player.dequeue([position]) })
                         .swipeActions(edge: .trailing) {
-                            Button("Remove", systemImage: "minus.circle", role: .destructive) { player.remove(at: [position]) }.tint(.red)
+                            Button("Remove", systemImage: "minus.circle", role: .destructive) { player.dequeue([position]) }.tint(.red)
                         }
                 }
-                .onDelete { player.remove(at: IndexSet($0.map { $0 + start })) }
+                .onDelete { player.dequeue(IndexSet($0.map { $0 + start })) }
                 .onMove { player.moveUpcoming(from: $0, to: $1) }
                 .plainRow()
             } header: { Text("Up next").font(.mono(.footnote, .bold)) }
@@ -397,9 +399,9 @@ struct HistoryList: View {
                     Section {
                         ForEach(plays, id: \.start) { play in
                             Button {
-                                player.playNext([play.track])
-                                player.jump(to: player.index + 1)
+                                player.playNow(play.track)
                             } label: { TrackRow(track: play.track) }
+                            .buttonStyle(.plain)
                             .disabled(!library.isPlayable(play.track))
                             .trackMenu(play.track)
                         }
@@ -407,7 +409,6 @@ struct HistoryList: View {
                 }
                 .plainRow()
             }
-            .buttonStyle(.plain)
             .songList()
         }
     }

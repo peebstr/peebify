@@ -182,7 +182,6 @@ private struct TrackMenu: ViewModifier {
     @Environment(Selection.self) private var selection: Selection?
     @State private var showsInfo = false
     @State private var isAdding = false
-    @State private var queued = 0
     let track: Track
     let isInAlbum: Bool
     let removal: Removal?
@@ -190,10 +189,9 @@ private struct TrackMenu: ViewModifier {
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .leading) {
-                Button("Add to queue", systemImage: "text.append") { player.playLast([track]); queued += 1 }.tint(.blue)
-                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]); queued += 1 }.tint(.indigo)
+                Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }.tint(.blue)
+                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }.tint(.indigo)
             }
-            .sensoryFeedback(.success, trigger: queued)
             .contextMenu {
                 let isFavorite = library.favorites.contains(track.id)
                 ControlGroup {

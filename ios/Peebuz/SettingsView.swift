@@ -2,15 +2,31 @@ import SwiftUI
 
 /// A sheet with a close button. Screens inside can also be pushed from Settings.
 struct Sheet<Content: View>: View {
-    @Environment(\.dismiss) private var dismiss
+    /// Asks before closing would lose them.
+    var hasChanges = false
     @ViewBuilder let content: Content
 
     var body: some View {
         NavigationStack {
             // Song lists have none, and sheets opened from them would take that over.
-            content.listSectionSpacing(.default).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+            content.listSectionSpacing(.default).toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton(hasChanges: hasChanges) } }
         }
+        .interactiveDismissDisabled(hasChanges)
+        .toasts()
         .presentationBackground(.black)
+    }
+}
+
+private struct CloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var asks = false
+    let hasChanges: Bool
+
+    var body: some View {
+        Button("Close", systemImage: "xmark") { if hasChanges { asks = true } else { dismiss() } }
+            .confirmationDialog("Discard your changes?", isPresented: $asks, titleVisibility: .visible) {
+                Button("Discard changes", role: .destructive) { dismiss() }
+            }
     }
 }
 

@@ -79,6 +79,8 @@ final class Player {
             return
         }
         (queue, ordered, isShuffled) = (new, tracks, shuffled)
+        // Undo would put songs from the old queue into this one.
+        library.toast = nil
         load(first)
         saveQueue()
         if !bySiri, #available(iOS 27.0, *) { donatePlay(new[first], shuffled: shuffled) }
@@ -157,14 +159,42 @@ final class Player {
         prepareNext()
     }
 
-    func playNext(_ tracks: [Track]) { insert(tracks, at: index + 1) }
-    func playLast(_ tracks: [Track]) { insert(tracks, at: queue.count) }
+    func playNext(_ tracks: [Track]) {
+        guard current != nil else { return play(tracks) }
+        insert(tracks, at: index + 1)
+        library.say(tracks.count == 1 ? "Plays next" : "\(tracks.count) songs play next")
+    }
+
+    func playLast(_ tracks: [Track]) {
+        guard current != nil else { return play(tracks) }
+        insert(tracks, at: queue.count)
+        library.say(tracks.count == 1 ? "Added to queue" : "\(tracks.count) songs added to queue")
+    }
+
+    /// Plays it now and goes on with the queue after it.
+    func playNow(_ track: Track) {
+        guard current != nil else { return play([track]) }
+        insert([track], at: index + 1)
+        jump(to: index + 1)
+    }
 
     private func insert(_ tracks: [Track], at position: Int) {
-        guard current != nil else { return play(tracks) }
         queue.insert(contentsOf: tracks, at: position)
         if isShuffled { ordered += tracks } else { ordered = queue }
         queueChanged()
+    }
+
+    /// Takes upcoming songs out, and offers them back.
+    func dequeue(_ positions: IndexSet) {
+        let removed = positions.filter { queue.indices.contains($0) && $0 != index }.map { ($0, queue[$0]) }
+        remove(at: positions)
+        library.say(removed.count == 1 ? "Removed from queue" : "Removed \(removed.count) songs from queue") { [weak self] in
+            guard let self else { return }
+            for (position, track) in removed { queue.insert(track, at: min(max(position, index + 1), queue.count)) }
+            // shortcut: while shuffled they go to the end of the unshuffled order, keep their old places if anyone notices.
+            if isShuffled { ordered += removed.map(\.1) } else { ordered = queue }
+            queueChanged()
+        }
     }
 
     func remove(at positions: IndexSet) {

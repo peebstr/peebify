@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PlaylistList: View {
     @Environment(Library.self) private var library
+    @Environment(Router.self) private var router
     @State private var isNaming = false
     @State private var name = ""
 
@@ -26,7 +27,11 @@ struct PlaylistList: View {
         .alert("New playlist", isPresented: $isNaming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
-            Button("Create") { library.changePlaylists { $0.create(name) } }.disabled(name.isBlank)
+            Button("Create") {
+                var id: UUID?
+                library.changePlaylists { id = $0.create(name) }
+                if let id { router.open(id) }
+            }.disabled(name.isBlank)
         }
     }
 
@@ -128,7 +133,7 @@ struct PlaylistView: View {
                 .frame(maxWidth: .infinity)
                 .plainRow()
                 ForEach(Array(entries.enumerated()), id: \.offset) { position, entry in
-                    let removal = playlist.isReadOnly ? nil : Removal(title: "Remove from playlist") { change { $0.songs.remove(at: entry.index) } }
+                    let removal = playlist.isReadOnly ? nil : Removal(title: "Remove from playlist") { remove([entry.index]) }
                     TrackButton(track: entry.track, removal: removal) { player.play(tracks, at: position) }
                         .swipeActions(edge: .trailing) {
                             // Rows with their own swipe actions lose the built-in delete.
@@ -136,7 +141,7 @@ struct PlaylistView: View {
                         }
                 }
                 .onDelete(perform: playlist.isReadOnly ? nil : { rows in
-                    change { $0.songs.remove(atOffsets: IndexSet(rows.map { entries[$0].index })) }
+                    remove(rows.map { entries[$0].index })
                 })
                 .onMove(perform: playlist.isReadOnly ? nil : { rows, target in
                     let place = target < entries.count ? entries[target].index : playlist.songs.count
@@ -148,7 +153,7 @@ struct PlaylistView: View {
             .environment(\.editMode, $editMode)
             .selecting(selection, from: tracks, remove: playlist.isReadOnly ? nil : { picked in
                 let ids = Set(picked.map(\.id))
-                change { $0.songs.removeAll(where: ids.contains) }
+                remove(playlist.songs.indices.filter { ids.contains(playlist.songs[$0]) })
             })
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -169,6 +174,16 @@ struct PlaylistView: View {
     }
 
     private func change(_ edit: (inout Playlist) -> Void) { library.changePlaylists { $0.edit(id, edit) } }
+
+    /// Takes songs out, and offers them back.
+    private func remove(_ places: [Int]) {
+        guard let songs = library.playlists[id]?.songs else { return }
+        let removed = places.sorted().filter(songs.indices.contains).map { ($0, songs[$0]) }
+        change { $0.songs.remove(atOffsets: IndexSet(removed.map(\.0))) }
+        library.say(removed.count == 1 ? "Removed from playlist" : "Removed \(removed.count) songs from playlist") { [library, id] in
+            library.changePlaylists { $0.edit(id) { for (place, song) in removed { $0.songs.insert(song, at: min(place, $0.songs.count)) } } }
+        }
+    }
 }
 
 struct PlaylistEditView: View {
@@ -191,7 +206,7 @@ struct PlaylistEditView: View {
     }
 
     var body: some View {
-        Sheet {
+        Sheet(hasChanges: name != playlist.name || comment != playlist.comment ?? "" || picture != nil || removesCover) {
             Form {
                 Section {
                     Group {
@@ -275,6 +290,7 @@ struct PlaylistPicker: View {
                         let isIn = tracks.allSatisfy { playlist.songs.contains($0.id) }
                         Button {
                             library.changePlaylists { $0.add(tracks, to: playlist.id) }
+                            library.say("Added to \(playlist.name)")
                             dismiss()
                             added()
                         } label: {
@@ -302,6 +318,7 @@ struct PlaylistPicker: View {
     private func create() {
         guard !name.isBlank else { return }
         library.changePlaylists { $0.create(name, tracks) }
+        library.say("Added to \(name)")
         dismiss()
         added()
     }

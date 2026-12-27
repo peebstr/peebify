@@ -91,7 +91,9 @@ final class PeebuzTests: XCTestCase {
         try flac(rate: 48000, bits: 24, samples: 48000, tags: ["TITLE=One", "TRACKNUMBER=1/9"]).write(to: album.appending(path: "1.flac"))
         try Data("notes".utf8).write(to: album.appending(path: "notes.txt"))
 
-        XCTAssertEqual(try Importer.copy([album], to: root), 1)
+        var steps: [[Int]] = []
+        XCTAssertEqual(try Importer.copy([album], to: root) { steps.append([$0, $1]) }, 1)
+        XCTAssertEqual(steps, [[0, 1], [1, 1]])
         XCTAssertEqual(try Importer.copy([album], to: root), 0)
         let tracks = await Importer.scan(root).values.map(\.track)
         XCTAssertEqual(tracks.map(\.title), ["One"])
@@ -330,6 +332,23 @@ final class PeebuzTests: XCTestCase {
             }
             XCTAssertGreaterThan(player.time, goal, "Playback stopped after seeking")
         }
+        player.toggle()
+    }
+
+    @MainActor func testUndoPutsSongsBackInTheQueue() async throws {
+        let name = "undo-\(UUID().uuidString).wav"
+        let file = Storage.imports.appending(path: name)
+        try FileManager.default.copyItem(at: noise(rate: 44100), to: file)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let library = Library(), player = Player(library: library)
+        player.play([track("import:" + name, path: name), song("a", "A"), song("b", "B"), song("c", "C")], bySiri: true)
+        player.toggle()
+        player.dequeue([1, 3])
+        XCTAssertEqual(player.queue.dropFirst().map(\.id), ["b"])
+        library.toast?.undo?()
+        XCTAssertEqual(player.queue.dropFirst().map(\.id), ["a", "b", "c"])
+        player.play([player.queue[0]], bySiri: true)
+        XCTAssertNil(library.toast, "Undo is for the old queue")
         player.toggle()
     }
 

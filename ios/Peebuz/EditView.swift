@@ -17,6 +17,7 @@ struct EditView: View {
     @State private var isExact = false
     @FocusState private var isTyping: Bool
     @State private var problem: String?
+    @State private var asksToRestore = false
 
     init(track: Track) {
         self.track = track
@@ -25,8 +26,14 @@ struct EditView: View {
         _disc = State(initialValue: "\(track.disc)")
     }
 
+    private var hasChanges: Bool {
+        var typed = edit
+        (typed.number, typed.disc) = (Int(number) ?? 0, Int(disc) ?? 1)
+        return typed != Edit(track) || cover != nil
+    }
+
     var body: some View {
-        NavigationStack {
+        Sheet(hasChanges: hasChanges) {
             Form {
                 Section {
                     HStack {
@@ -71,26 +78,26 @@ struct EditView: View {
                 .listRowBackground(Color.white.opacity(0.08))
                 if library.isEdited(track) {
                     Section {
-                        Button("Go back to the original details", role: .destructive) {
-                            apply(nil)
-                            dismiss()
-                        }
+                        Button("Go back to the original details", role: .destructive) { asksToRestore = true }
+                            .confirmationDialog("Go back to the original details?", isPresented: $asksToRestore, titleVisibility: .visible) {
+                                Button("Go back", role: .destructive) {
+                                    apply(nil)
+                                    dismiss()
+                                }
+                            } message: { Text("Your corrections to this song are lost.") }
                     }
                     .listRowBackground(Color.white.opacity(0.08))
                 }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .listSectionSpacing(.default)
             .onDisappear { search?.cancel() }
             .navigationTitle("Edit details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(edit.title.isBlank || edit.artist.isBlank || isBusy) }
             }
         }
-        .presentationBackground(.black)
     }
 
     private func field(_ name: String, _ text: Binding<String>) -> some View {
@@ -161,7 +168,7 @@ struct AlbumEditView: View {
     }
 
     var body: some View {
-        Sheet {
+        Sheet(hasChanges: title != album.title || artist != album.artist || cover != nil) {
             Form {
                 Section {
                     Group {

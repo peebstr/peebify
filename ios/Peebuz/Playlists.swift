@@ -84,8 +84,10 @@ final class Playlists {
 
     subscript(id: UUID) -> Playlist? { saved.all.first { $0.id == id } }
 
-    func create(_ name: String, _ tracks: [Track] = []) {
-        saved.all.append(Playlist(name: name, songs: tracks.map(\.id)))
+    @discardableResult func create(_ name: String, _ tracks: [Track] = []) -> UUID {
+        let new = Playlist(name: name, songs: tracks.map(\.id))
+        saved.all.append(new)
+        return new.id
     }
 
     /// Skips songs already in it.

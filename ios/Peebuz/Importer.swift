@@ -5,13 +5,16 @@ import Foundation
 enum Importer {
     static let extensions: Set = ["flac", "mp3", "m4a", "aac", "alac", "wav", "aif", "aiff", "caf", "opus", "ogg"]
 
-    static func copy(_ sources: [URL], to root: URL = Storage.imports) throws -> Int {
-        var added = 0
-        for source in sources {
-            let scoped = source.startAccessingSecurityScopedResource()
-            defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-            let parent = source.deletingLastPathComponent().path(percentEncoded: false)
-            for file in audioFiles(under: source) {
+    static func copy(_ sources: [URL], to root: URL = Storage.imports, progress: (_ done: Int, _ total: Int) -> Void = { _, _ in }) throws -> Int {
+        let scoped = sources.filter { $0.startAccessingSecurityScopedResource() }
+        defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+        let found = sources.map { ($0.deletingLastPathComponent().path(percentEncoded: false), Array(audioFiles(under: $0))) }
+        let total = found.reduce(0) { $0 + $1.1.count }
+        var (added, done) = (0, 0)
+        for (parent, files) in found {
+            for file in files {
+                progress(done, total)
+                done += 1
                 let relative = file.path(percentEncoded: false).trimmingPrefix(parent)
                 var target = root.appending(path: String(relative))
                 if FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) {
@@ -26,6 +29,7 @@ enum Importer {
                 added += 1
             }
         }
+        progress(total, total)
         return added
     }
 

@@ -342,6 +342,7 @@ private struct FindRow: View {
     /// The quality shown above the row, which needn't be repeated.
     var usual: String?
     var isInDownloads = false
+    @State private var confirmsStop = false
 
     private var download: Soulseek.Download? { soulseek.downloads.first { $0.id == find.id } }
 
@@ -369,14 +370,19 @@ private struct FindRow: View {
                 }
             }
             Spacer(minLength: 0)
-            button.labelStyle(.iconOnly).frame(width: 44, height: 44)
+            button.labelStyle(.iconOnly).buttonStyle(.icon)
+                .confirmationDialog("Stop downloading?", isPresented: $confirmsStop, titleVisibility: .visible) {
+                    Button("Stop", role: .destructive) { if let download = self.download, download.isActive { soulseek.cancel(download) } }
+                } message: { Text("What has arrived so far is deleted.") }
         }
         .buttonStyle(.plain)
         .contentShape(.rect)
         .contextMenu {
             Button("Open this folder", systemImage: "folder") { places.append(.folder(user: find.user, path: find.folderPath)) }
             Button("All files from \(find.user)", systemImage: "person") { places.append(.everything(user: find.user)) }
-            if isInDownloads, let download {
+            if let download, download.isActive {
+                Button("Stop download", systemImage: "stop.circle", role: .destructive) { confirmsStop = true }
+            } else if isInDownloads, let download {
                 Button("Remove from list", systemImage: "xmark", role: .destructive) { soulseek.cancel(download) }
             }
         }
@@ -411,10 +417,13 @@ private struct FindRow: View {
         switch download?.state {
         case nil: Button("Download", systemImage: "arrow.down.circle") { soulseek.download(find) }.font(.mono(.title2)).foregroundStyle(.blue)
         case .failed: Button("Try again", systemImage: "arrow.clockwise.circle") { soulseek.download(find) }.font(.mono(.title2)).foregroundStyle(.blue)
-        case .waiting: ProgressView()
+        case .waiting: Button { confirmsStop = true } label: { ProgressView() }.accessibilityLabel("Waiting").accessibilityHint("Stops the download")
         case .running:
-            Gauge(value: Double(download?.received ?? 0), in: 0...Double(max(find.size, 1))) {}
-                .gaugeStyle(.accessoryCircularCapacity).scaleEffect(0.5).accessibilityLabel("Downloading")
+            Button { confirmsStop = true } label: {
+                Gauge(value: Double(download?.received ?? 0), in: 0...Double(max(find.size, 1))) {} currentValueLabel: { Image(systemName: "stop.fill") }
+                    .gaugeStyle(.accessoryCircularCapacity).scaleEffect(0.5).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Downloading").accessibilityHint("Stops the download")
         case .done: Image(systemName: "checkmark").accessibilityLabel("Downloaded")
         }
     }
@@ -424,6 +433,7 @@ struct SoulseekSettings: View {
     @Environment(Soulseek.self) private var soulseek
     @State private var user = ""
     @State private var password = ""
+    @State private var confirmsSignOut = false
 
     var body: some View {
         @Bindable var soulseek = soulseek
@@ -445,7 +455,10 @@ struct SoulseekSettings: View {
                     .tint(.blue)
                 }
                 if soulseek.account != nil {
-                    Button("Sign out", role: .destructive) { soulseek.signOut(); password = "" }
+                    Button("Sign out", role: .destructive) { confirmsSignOut = true }
+                        .confirmationDialog("Sign out of Soulseek?", isPresented: $confirmsSignOut, titleVisibility: .visible) {
+                            Button("Sign out", role: .destructive) { soulseek.signOut(); password = "" }
+                        } message: { Text("Your messages are deleted. Downloaded songs stay in your library.") }
                 }
             } footer: { footer }
             .textInputAutocapitalization(.never)

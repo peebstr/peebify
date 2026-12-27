@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Network
 import Observation
+import SwiftUI
 
 /// Something to tell you about, wherever you are in the app.
 struct Notice {
@@ -34,6 +35,10 @@ final class Library {
         didSet { if plays != oldValue { try? JSONEncoder().encode(plays).write(to: Storage.plays, options: .atomic) } }
     }
     var notice: Notice?
+    var toast: Toast?
+    @ObservationIgnored private var hiding: Task<Void, Never>?
+    /// Files copied so far while importing.
+    private(set) var importing: (done: Int, total: Int)?
 
     let downloads = Downloads()
     let playlists = Playlists()
@@ -331,10 +336,32 @@ final class Library {
 
     func importFiles(_ urls: [URL]) async {
         do {
-            let count = try await Task.detached { try Importer.copy(urls) }.value
-            notice = Notice(title: count == 0 ? "No new audio files found" : "Imported \(count) \(count == 1 ? "file" : "files")")
-        } catch { notice = Notice("Couldn't import", error) }
-        await rescan()
+            importing = (0, 0)
+            defer { importing = nil }
+            let count = try await Task.detached {
+                try Importer.copy(urls) { done, total in Task { @MainActor in if self.importing != nil { self.importing = (done, total) } } }
+            }.value
+            await rescan()
+            say(count == 0 ? "No new audio files found" : "Imported \(count) \(count == 1 ? "file" : "files")")
+        } catch {
+            notice = Notice("Couldn't import", error)
+            // Some files may have made it.
+            await rescan()
+        }
+    }
+
+    /// With something to undo, it stays a little longer.
+    func say(_ text: String, undo: (() -> Void)? = nil) {
+        let new = Toast(text: text, undo: undo)
+        toast = new
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        AccessibilityNotification.Announcement(text).post()
+        hiding?.cancel()
+        // VoiceOver needs time to get to the button.
+        hiding = Task {
+            try? await Task.sleep(for: .seconds(undo == nil ? 2 : UIAccessibility.isVoiceOverRunning ? 15 : 5))
+            if !Task.isCancelled { toast = nil }
+        }
     }
 
     /// Also writes waiting edits into FLAC files. One at a time, so an older scan can't undo a newer one.

@@ -197,7 +197,7 @@ struct AlbumEditView: View {
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
             .onDisappear { search?.cancel() }
-            .navigationTitle("Edit album")
+            .navigationTitle("Edit details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

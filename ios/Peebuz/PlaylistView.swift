@@ -15,6 +15,7 @@ struct PlaylistList: View {
             NavigationLink(value: Shelf.favorites) {
                 PictureRow(title: "Favorites", count: library.favoriteTracks.count) { Image(systemName: "heart.fill") }
             }
+            .menu(.favorites)
             .plainRow()
             ForEach(library.playlists.all) { playlist in
                 PlaylistRow(playlist: playlist)
@@ -40,6 +41,7 @@ struct PlaylistRow: View {
         NavigationLink(value: playlist.id) {
             PictureRow(title: playlist.name, count: entries.count) { Cover(id: playlist.shownCover ?? entries.first?.track.coverID, points: 60) }
         }
+        .menu(.playlist(playlist.id))
     }
 }
 
@@ -84,7 +86,7 @@ struct FavoritesView: View {
         .toolbar {
             if !shown.isEmpty {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    SelectButton(selection: selection)
+                    OptionsMenu(subject: .favorites, tracks: shown, selection: selection)
                     DownloadButton(tracks: shown)
                 }
             }
@@ -99,8 +101,6 @@ struct PlaylistView: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var editMode = EditMode.inactive
-    @State private var isEditing = false
-    @State private var confirmsDelete = false
     @State private var selection = Selection()
     let id: UUID
 
@@ -128,12 +128,11 @@ struct PlaylistView: View {
                 .frame(maxWidth: .infinity)
                 .plainRow()
                 ForEach(Array(entries.enumerated()), id: \.offset) { position, entry in
-                    TrackButton(track: entry.track) { player.play(tracks, at: position) }
+                    let removal = playlist.isReadOnly ? nil : Removal(title: "Remove from playlist") { change { $0.songs.remove(at: entry.index) } }
+                    TrackButton(track: entry.track, removal: removal) { player.play(tracks, at: position) }
                         .swipeActions(edge: .trailing) {
                             // Rows with their own swipe actions lose the built-in delete.
-                            if !playlist.isReadOnly {
-                                Button("Remove", systemImage: "trash", role: .destructive) { change { $0.songs.remove(at: entry.index) } }.tint(.red)
-                            }
+                            if let removal { Button("Remove", systemImage: "minus.circle", role: .destructive, action: removal.action).tint(.red) }
                         }
                 }
                 .onDelete(perform: playlist.isReadOnly ? nil : { rows in
@@ -147,36 +146,23 @@ struct PlaylistView: View {
             }
             .songList()
             .environment(\.editMode, $editMode)
-            .selecting(selection, from: tracks)
+            .selecting(selection, from: tracks, remove: playlist.isReadOnly ? nil : { picked in
+                let ids = Set(picked.map(\.id))
+                change { $0.songs.removeAll(where: ids.contains) }
+            })
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if editMode.isEditing {
                         Button("Done") { withAnimation { editMode = .inactive } }.tint(.blue)
                     } else {
+                        OptionsMenu(subject: .playlist(id), tracks: tracks, selection: selection, reorder: playlist.isReadOnly || tracks.isEmpty ? nil : {
+                            withAnimation { selection.stop(); editMode = .active }
+                        }) { dismiss() }
                         DownloadButton(tracks: tracks)
-                        Menu("Options", systemImage: "ellipsis") {
-                            SelectButton(selection: selection)
-                            if !playlist.isReadOnly {
-                                Button("Reorder or remove", systemImage: "arrow.up.arrow.down") { withAnimation { selection.stop(); editMode = .active } }
-                                Button("Edit details", systemImage: "pencil") { isEditing = true }
-                                Button("Delete playlist", systemImage: "trash", role: .destructive) { confirmsDelete = true }
-                            }
-                        }
-                        // On the list, it would point at a song.
-                        .confirmationDialog(
-                            playlist.serverID == nil ? "Delete this playlist?" : "Delete this playlist here and on the server?",
-                            isPresented: $confirmsDelete, titleVisibility: .visible
-                        ) {
-                            Button("Delete playlist", role: .destructive) {
-                                dismiss()
-                                library.changePlaylists { $0.delete(id) }
-                            }
-                        } message: { Text("The songs stay in your library.") }
                     }
                 }
             }
-            .sheet(isPresented: $isEditing) { PlaylistEditView(playlist: playlist, songCover: tracks.first?.coverID) }
         } else {
             Blank("This playlist is gone", "music.note.list")
         }
@@ -185,7 +171,7 @@ struct PlaylistView: View {
     private func change(_ edit: (inout Playlist) -> Void) { library.changePlaylists { $0.edit(id, edit) } }
 }
 
-private struct PlaylistEditView: View {
+struct PlaylistEditView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
@@ -235,7 +221,7 @@ private struct PlaylistEditView: View {
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("Edit playlist")
+            .navigationTitle("Edit details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(name.isBlank || isLoading) }

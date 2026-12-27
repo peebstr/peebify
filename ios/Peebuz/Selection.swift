@@ -26,8 +26,8 @@ final class Selection {
 
 extension View {
     /// Lets the song rows inside be picked, and shows what to do with them at the bottom.
-    func selecting(_ selection: Selection, from tracks: @autoclosure @escaping () -> [Track]) -> some View {
-        environment(selection).safeAreaBar(edge: .bottom) { if selection.isOn { SelectionBar(selection: selection, all: tracks) } }
+    func selecting(_ selection: Selection, from tracks: @autoclosure @escaping () -> [Track], remove: (([Track]) -> Void)? = nil) -> some View {
+        environment(selection).safeAreaBar(edge: .bottom) { if selection.isOn { SelectionBar(selection: selection, all: tracks, remove: remove) } }
     }
 }
 
@@ -45,6 +45,8 @@ private struct SelectionBar: View {
     @State private var isAdding = false
     let selection: Selection
     let all: () -> [Track]
+    /// Takes songs out of the playlist they were picked from.
+    let remove: (([Track]) -> Void)?
 
     var body: some View {
         let tracks = selection.tracks
@@ -76,9 +78,17 @@ private struct SelectionBar: View {
                     }
                 }
                 .disabled(tracks.isEmpty)
+                if let remove {
+                    Section {
+                        Button("Remove from playlist", systemImage: "minus.circle", role: .destructive) { remove(tracks); stop() }
+                    }
+                    .disabled(tracks.isEmpty)
+                }
             } label: {
                 Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
             }
+            // It opens upwards, which would put the first one last.
+            .menuOrder(.fixed)
             .accessibilityLabel("More")
         }
         .padding(.horizontal, 6).padding(.vertical, 2)

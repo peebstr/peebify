@@ -55,8 +55,8 @@ struct MixGrid: View {
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-            NavigationLink(value: Shelf.favorites) { tile("Favorites", "heart.fill") }
-            ForEach(Mix.allCases, id: \.self) { mix in NavigationLink(value: mix) { tile(mix.rawValue, mix.icon) } }
+            NavigationLink(value: Shelf.favorites) { tile("Favorites", "heart.fill") }.menu(.favorites)
+            ForEach(Mix.allCases, id: \.self) { mix in NavigationLink(value: mix) { tile(mix.rawValue, mix.icon) }.menu(.mix(mix)) }
         }
         .buttonStyle(.plain)
     }
@@ -97,7 +97,7 @@ struct MixView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let tracks, !tracks.isEmpty {
                     Button("Save as playlist", systemImage: "text.badge.plus") { isSaving = true }
-                    SelectButton(selection: selection)
+                    OptionsMenu(subject: .mix(mix), tracks: tracks, selection: selection)
                     DownloadButton(tracks: tracks)
                 }
             }

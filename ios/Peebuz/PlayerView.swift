@@ -52,12 +52,7 @@ struct PlayerView: View {
 
     private var album: Album? { player.current.flatMap(library.album) }
 
-    private func open(_ value: some Hashable) {
-        dismiss()
-        router.open(value)
-    }
-
-    private func openArtist() { if let track = player.current { open(track.mainArtist) } }
+    private func openArtist() { if let track = player.current { router.open(track.mainArtist) } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -65,7 +60,7 @@ struct PlayerView: View {
                 HStack {
                     Button("Close", systemImage: "chevron.down") { dismiss() }.buttonStyle(.icon)
                     Spacer()
-                    Button { if let album { open(album) } } label: {
+                    Button { if let album { router.open(album) } } label: {
                         Text(player.current?.album ?? "").font(.mono(.footnote, .bold)).lineLimit(1).frame(minHeight: 44).contentShape(.rect)
                     }
                     .allowsHitTesting(album != nil)
@@ -75,7 +70,7 @@ struct PlayerView: View {
                         Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
                         if let album {
                             Section {
-                                Button("Go to album", systemImage: "square.stack") { open(album) }
+                                Button("Go to album", systemImage: "square.stack") { router.open(album) }
                                 Button("Go to artist", systemImage: "person") { openArtist() }
                             }
                         }
@@ -105,6 +100,7 @@ struct PlayerView: View {
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
         .background(.black)
+        .onChange(of: router.opened) { dismiss() }
         .sheet(isPresented: $showsQueue) {
             QueueView().presentationDetents([.medium, .large]).presentationBackground(.black)
         }
@@ -362,12 +358,16 @@ private struct QueueView: View {
     private var queue: some View {
         List {
             if let current = player.current {
-                Section { TrackRow(track: current).plainRow() } header: { Text("Playing").font(.mono(.footnote, .bold)) }
+                Section { TrackRow(track: current).trackMenu(current).plainRow() } header: { Text("Playing").font(.mono(.footnote, .bold)) }
             }
             let start = player.index + 1
             Section {
                 ForEach(Array(player.queue.enumerated().dropFirst(start)), id: \.offset) { position, track in
                     Button { player.jump(to: position) } label: { TrackRow(track: track) }
+                        .trackMenu(track, removal: Removal(title: "Remove from queue") { player.remove(at: [position]) })
+                        .swipeActions(edge: .trailing) {
+                            Button("Remove", systemImage: "minus.circle", role: .destructive) { player.remove(at: [position]) }.tint(.red)
+                        }
                 }
                 .onDelete { player.remove(at: IndexSet($0.map { $0 + start })) }
                 .onMove { player.moveUpcoming(from: $0, to: $1) }
@@ -401,6 +401,7 @@ struct HistoryList: View {
                                 player.jump(to: player.index + 1)
                             } label: { TrackRow(track: play.track) }
                             .disabled(!library.isPlayable(play.track))
+                            .trackMenu(play.track)
                         }
                     } header: { Text(Self.name(of: day)).font(.mono(.footnote, .bold)) }
                 }

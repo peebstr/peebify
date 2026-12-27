@@ -42,6 +42,8 @@ struct StorageView: View {
                             Text(size(song.size)).font(.mono(.footnote)).foregroundStyle(.secondary)
                             if song.id == player.current?.id { PlayingIcon() }
                         }
+                        .contentShape(.rect)
+                        .trackMenu(song.track, removal: library.importedFile(song.track) == nil ? nil : Removal(title: "Delete from this iPhone", icon: "trash") { deleting = song.id })
                         .swipeActions(allowsFullSwipe: false) {
                             // The destructive role would take the row away before you confirm.
                             Button("Delete", systemImage: "trash") { deleting = song.id }.tint(.red)

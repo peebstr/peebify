@@ -70,17 +70,18 @@ final class Player {
         connectRemote()
     }
 
-    func play(_ tracks: [Track], at start: Int = 0, shuffled: Bool = false, bySiri: Bool = false) {
-        guard tracks.indices.contains(start) else { return }
+    /// Without a start, it begins with the first song that can play.
+    func play(_ tracks: [Track], at start: Int? = nil, shuffled: Bool = false, bySiri: Bool = false) {
+        guard !tracks.isEmpty, start.map(tracks.indices.contains) ?? true else { return }
         let new = shuffled ? tracks.shuffled() : tracks
-        guard let first = shuffled ? new.firstIndex(where: library.isPlayable) : library.isPlayable(tracks[start]) ? start : nil else {
+        guard let first = (shuffled ? nil : start) ?? new.firstIndex(where: library.isPlayable), library.isPlayable(new[first]) else {
             failure = "Nothing here is on this iPhone, and the server is offline."
             return
         }
         (queue, ordered, isShuffled) = (new, tracks, shuffled)
         load(first)
         saveQueue()
-        if !bySiri, #available(iOS 27.0, *) { donatePlay(tracks[start], shuffled: shuffled) }
+        if !bySiri, #available(iOS 27.0, *) { donatePlay(new[first], shuffled: shuffled) }
     }
 
     func toggle() {

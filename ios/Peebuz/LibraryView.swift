@@ -8,6 +8,7 @@ struct LibraryView: View {
     @AppStorage("section") private var section = Section.albums
     @AppStorage("order") private var order = Order.title
     @State private var showsFilter = false
+    @State private var selection = Selection()
 
     var body: some View {
         @Bindable var router = router
@@ -27,10 +28,11 @@ struct LibraryView: View {
             switch section {
             case .albums: ScrollView { AlbumGrid(albums: library.filteredAlbums(by: order)).padding() }
             case .artists: ArtistList(albums: library.filteredAlbums())
-            case .songs: SongList(tracks: library.filtered(library.tracks), order: order)
+            case .songs: SongList(tracks: library.filtered(library.tracks), order: order, selection: selection)
             case .playlists: PlaylistList()
             }
         }
+        .onChange(of: section) { selection.stop() }
         .refreshable { await library.refresh(force: true) }
         .overlay {
             if library.filter.isOn, section != .playlists, library.filteredAlbums().isEmpty {
@@ -54,14 +56,17 @@ struct LibraryView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if !library.tracks.isEmpty {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                    Picker("Sort by", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } }
-                }
-                .disabled(section == .artists || section == .playlists)
                 Button("Filters", systemImage: "line.3.horizontal.decrease") { showsFilter = true }
                     .tint(library.filter.isOn ? .blue : .white)
                     .disabled(section == .playlists)
                     .accessibilityValue(library.filter.summary)
+                Menu("Options", systemImage: "ellipsis") {
+                    if section == .songs { SelectButton(selection: selection) }
+                    SwiftUI.Section("Sort by") {
+                        Picker("Sort by", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } }.pickerStyle(.inline).labelsHidden()
+                    }
+                }
+                .disabled(section == .artists || section == .playlists)
             }
         }
     }
@@ -72,8 +77,8 @@ private struct SongList: View {
 
     let tracks: [Track]
     let order: Order
+    let selection: Selection
     @State private var shown: (tracks: [Track], parts: [Order.Part]) = ([], [])
-    @State private var selection = Selection()
 
     var body: some View {
         List {
@@ -84,7 +89,6 @@ private struct SongList: View {
         .songList()
         .listSectionIndexVisibility(order != .newest && tracks.count > 30 ? .visible : .hidden)
         .selecting(selection, from: shown.tracks)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SelectButton(selection: selection) } }
         .task(id: Request(tracks: tracks, order: order)) {
             let sorted = await Self.sort(tracks, by: order)
             if !Task.isCancelled { shown = sorted }
@@ -125,6 +129,7 @@ struct ArtistRow: View {
                 }
             }
         }
+        .menu(.artist(artist.name))
     }
 }
 
@@ -178,56 +183,7 @@ struct AlbumCell: View {
             .lineLimit(1)
         }
         .buttonStyle(.plain)
-        .modifier(AlbumMenu(album: album))
-    }
-}
-
-private struct AlbumMenu: ViewModifier {
-    @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
-    @Environment(Router.self) private var router
-    @State private var isAdding = false
-    @State private var isEditing = false
-    @State private var confirmsDelete = false
-    @State private var confirmsRemoval = false
-    let album: Album
-
-    func body(content: Content) -> some View {
-        content
-            .contextMenu {
-                ControlGroup {
-                    Button("Play", systemImage: "play") { player.play(album.tracks, at: album.tracks.firstIndex(where: library.isPlayable) ?? 0) }
-                    Button("Shuffle", systemImage: "shuffle") { player.play(album.tracks, shuffled: true) }
-                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(album.tracks) }
-                }
-                Section {
-                    Button("Add to queue", systemImage: "text.append") { player.playLast(album.tracks) }
-                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
-                    Button("Go to artist", systemImage: "person") { router.open(album.artist) }
-                }
-                let missing = album.tracks.filter { library.localFile($0) == nil && !library.downloads.isActive($0) }
-                if !missing.isEmpty, let server = library.server, library.isOnline {
-                    Button("Download", systemImage: "arrow.down") { library.downloads.start(missing, from: server) }
-                }
-                if album.tracks.contains(where: library.downloads.isActive) {
-                    Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel(album.tracks) }
-                }
-                if album.tracks.contains(where: { library.downloads.file($0) != nil }) {
-                    Button("Remove downloads", systemImage: "trash", role: .destructive) { confirmsRemoval = true }
-                }
-                if album.tracks.contains(where: { $0.importedPath != nil }) {
-                    Button("Edit album", systemImage: "pencil") { isEditing = true }
-                }
-                if album.tracks.contains(where: { library.importedFile($0) != nil }) {
-                    Button("Delete from this iPhone", systemImage: "trash", role: .destructive) { confirmsDelete = true }
-                }
-            }
-            .confirmationDialog("Remove these downloads from this iPhone?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
-                Button("Remove downloads", role: .destructive) { library.downloads.remove(album.tracks) }
-            }
-            .deletion(of: album.tracks.filter { library.importedFile($0) != nil }, isPresented: $confirmsDelete)
-            .sheet(isPresented: $isEditing) { AlbumEditView(album: album) }
-            .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: album.tracks) }
+        .menu(.album(album))
     }
 }
 
@@ -237,14 +193,19 @@ struct GenreView: View {
     let genre: Genre
 
     var body: some View {
-        let tracks = library.albums.flatMap(\.tracks).filter { $0.genres?.contains(genre.name) ?? false }
+        let tracks = library.tracks(inGenre: genre.name)
         List {
             PlayButtons(tracks: tracks).plainRow()
             TrackRows(tracks: tracks)
         }
         .songList()
         .selecting(selection, from: tracks)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { SelectButton(selection: selection) } }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                OptionsMenu(subject: .genre(genre.name), tracks: tracks, selection: selection)
+                DownloadButton(tracks: tracks)
+            }
+        }
         .navigationTitle(genre.name)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -253,7 +214,6 @@ struct GenreView: View {
 struct AlbumView: View {
     @Environment(Library.self) private var library
     @State private var isAdding = false
-    @State private var isEditing = false
     @State private var selection = Selection()
     let shown: Album
 
@@ -295,16 +255,10 @@ struct AlbumView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
-                Menu("Options", systemImage: "ellipsis") {
-                    SelectButton(selection: selection)
-                    if album.tracks.contains(where: { $0.importedPath != nil }) {
-                        Button("Edit album", systemImage: "pencil") { isEditing = true }
-                    }
-                }
+                OptionsMenu(subject: .album(album), tracks: album.tracks, selection: selection)
                 DownloadButton(tracks: album.tracks)
             }
         }
-        .sheet(isPresented: $isEditing) { AlbumEditView(album: album) }
         .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: album.tracks) }
     }
 }
@@ -372,6 +326,7 @@ struct SearchView: View {
                                 .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
+                            .menu(.genre(genre.name))
                         }
                     }
                 } else if !library.albums.isEmpty {
@@ -422,7 +377,7 @@ private struct SearchResults: View {
                                 .lineLimit(1)
                             }
                         }
-                        .modifier(AlbumMenu(album: album))
+                        .menu(.album(album))
                     }
                     .plainRow()
                     if !showsAlbums, albums.count > 5 { more(albums.count, "albums") { showsAlbums = true } }

@@ -203,6 +203,7 @@ struct TrackButton: View {
     @Environment(Selection.self) private var selection: Selection?
     let track: Track
     var usual: TrackRow.Usual?
+    var removal: Removal?
     let play: () -> Void
 
     var body: some View {
@@ -210,67 +211,7 @@ struct TrackButton: View {
         Button { if isSelecting { selection?.toggle(track) } else { play() } } label: { TrackRow(track: track, usual: usual) }
             .buttonStyle(.plain)
             .disabled(!isSelecting && !library.isPlayable(track))
-            .trackMenu(track, isInAlbum: usual != nil)
-    }
-}
-
-extension View {
-    func trackMenu(_ track: Track, isInAlbum: Bool = false) -> some View { modifier(TrackMenu(track: track, isInAlbum: isInAlbum)) }
-}
-
-private struct TrackMenu: ViewModifier {
-    @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
-    @Environment(Router.self) private var router
-    @Environment(Selection.self) private var selection: Selection?
-    @State private var showsInfo = false
-    @State private var isAdding = false
-    @State private var queued = 0
-    let track: Track
-    let isInAlbum: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .swipeActions(edge: .leading) {
-                Button("Add to queue", systemImage: "text.append") { player.playLast([track]); queued += 1 }.tint(.blue)
-                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]); queued += 1 }.tint(.indigo)
-            }
-            .sensoryFeedback(.success, trigger: queued)
-            .contextMenu {
-                let isFavorite = library.favorites.contains(track.id)
-                ControlGroup {
-                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }
-                    Button("Queue", systemImage: "text.append") { player.playLast([track]) }.accessibilityLabel("Add to queue")
-                    Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
-                        .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
-                }
-                Section {
-                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
-                    if let selection, !selection.isOn {
-                        Button("Select songs", systemImage: "checkmark.circle") { withAnimation { selection.start(with: track) } }
-                    }
-                }
-                if let album = library.album(of: track) {
-                    Section {
-                        if !isInAlbum { Button("Go to album", systemImage: "square.stack") { router.open(album) } }
-                        Button("Go to artist", systemImage: "person") { router.open(track.mainArtist) }
-                    }
-                }
-                Section {
-                    if library.importedFile(track) != nil {
-                        // Deleting it is in the song info, further from a slip of the finger.
-                    } else if library.downloads.file(track) != nil {
-                        Button("Remove download", systemImage: "trash", role: .destructive) { library.downloads.remove([track]) }
-                    } else if library.downloads.isActive(track) {
-                        Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel([track]) }
-                    } else if library.isOnline, let server = library.server {
-                        Button("Download", systemImage: "arrow.down") { library.downloads.start([track], from: server) }
-                    }
-                    Button("Song info", systemImage: "info.circle") { showsInfo = true }
-                }
-            }
-            .sheet(isPresented: $showsInfo) { SongInfo(shown: track) }
-            .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: [track]) }
+            .trackMenu(track, isInAlbum: usual != nil, removal: removal)
     }
 }
 
@@ -310,7 +251,7 @@ struct PlayButtons: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            action("Play", "play.fill") { player.play(tracks, at: tracks.firstIndex(where: library.isPlayable) ?? 0) }
+            action("Play", "play.fill") { player.play(tracks) }
             action("Shuffle", "shuffle") { player.play(tracks, shuffled: true) }
         }
         .disabled(!tracks.contains(where: library.isPlayable))

@@ -15,8 +15,7 @@ struct SpokenRequest {
         if words.isEmpty, let current = player.current, library.isPlayable(current) {
             player.resume()
         } else {
-            let start = tracks.firstIndex(where: library.isPlayable) ?? 0
-            player.play(tracks, at: start, shuffled: shuffled || tracks.count == library.tracks.count, bySiri: true)
+            player.play(tracks, shuffled: shuffled || tracks.count == library.tracks.count, bySiri: true)
         }
         if let failure = player.failure { throw Problem(text: failure) }
     }

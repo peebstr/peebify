@@ -9,6 +9,8 @@ final class Router {
     var home = NavigationPath()
     var library = NavigationPath()
     var search = NavigationPath()
+    /// Goes up with every page opened here, so the sheets above the tabs know when to close.
+    private(set) var opened = 0
     /// The album or artist page you're looking at.
     @ObservationIgnored fileprivate var shown: String?
 
@@ -16,6 +18,7 @@ final class Router {
 
     /// Opens an album or artist in the current tab. Soulseek has none, so the library takes over.
     func open(_ value: some Hashable) {
+        opened += 1
         if place != .soulseek, let key = Self.key(value), key == shown { return }
         switch place {
         case .home: home.append(value)

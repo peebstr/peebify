@@ -17,9 +17,11 @@ struct Sheet<Content: View>: View {
 struct SettingsView: View {
     @Environment(Library.self) private var library
     @Environment(Soulseek.self) private var soulseek
+    @Environment(Router.self) private var router
     @AppStorage(Lyrics.onlineKey) private var onlineLyrics = true
     @AppStorage(ArtistInfo.onlineKey) private var onlineArtists = true
     @State private var showsImporter = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Sheet {
@@ -60,6 +62,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .musicImporter(isPresented: $showsImporter)
         }
+        .onChange(of: router.opened) { dismiss() }
     }
 
     private var server: String { library.server == nil ? "Not connected" : library.isOnline ? "Online" : "Offline" }

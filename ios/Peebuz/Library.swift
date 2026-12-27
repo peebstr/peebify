@@ -112,6 +112,8 @@ final class Library {
         return (Album.newestFirst(own), tracks.filter { $0.mainArtist == artist && !ids.contains($0.albumID) })
     }
 
+    func tracks(inGenre name: String) -> [Track] { albums.flatMap(\.tracks).filter { $0.genres?.contains(name) ?? false } }
+
     var favoriteTracks: [Track] { tracks.filter { favorites.contains($0.id) } }
 
     func filtered(_ tracks: [Track]) -> [Track] {

@@ -82,7 +82,13 @@ struct ArtistView: View {
         }
         .selecting(selection, from: guest)
         .navigationTitle(name)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { DownloadButton(tracks: tracks) } }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                // Only songs on other people's albums are listed here, so there is little to pick from.
+                OptionsMenu(subject: .artist(name), tracks: tracks, selection: guest.isEmpty ? nil : selection)
+                DownloadButton(tracks: tracks)
+            }
+        }
         .task(id: library.hasNetwork) {
             if info == nil { info = ArtistInfo.saved(name) }
             guard info == nil, library.hasNetwork else { return }

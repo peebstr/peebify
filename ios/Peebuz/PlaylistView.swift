@@ -9,18 +9,15 @@ struct PlaylistList: View {
     var body: some View {
         List {
             Button { name = ""; isNaming = true } label: {
-                row("New playlist") { Image(systemName: "plus").foregroundStyle(.blue) }.foregroundStyle(.blue)
+                PictureRow(title: "New playlist") { Image(systemName: "plus").foregroundStyle(.blue) }.foregroundStyle(.blue)
             }
             .plainRow()
             NavigationLink(value: Shelf.favorites) {
-                row("Favorites", library.favoriteTracks.count) { Image(systemName: "heart.fill") }
+                PictureRow(title: "Favorites", count: library.favoriteTracks.count) { Image(systemName: "heart.fill") }
             }
             .plainRow()
             ForEach(library.playlists.all) { playlist in
-                let entries = library.entries(playlist)
-                NavigationLink(value: playlist.id) {
-                    row(playlist.name, entries.count) { Cover(id: playlist.shownCover ?? entries.first?.track.coverID, points: 60) }
-                }
+                PlaylistRow(playlist: playlist)
             }
             .plainRow()
         }
@@ -32,9 +29,28 @@ struct PlaylistList: View {
         }
     }
 
-    private func row(_ title: String, _ count: Int? = nil, @ViewBuilder picture: () -> some View) -> some View {
+}
+
+struct PlaylistRow: View {
+    @Environment(Library.self) private var library
+    let playlist: Playlist
+
+    var body: some View {
+        let entries = library.entries(playlist)
+        NavigationLink(value: playlist.id) {
+            PictureRow(title: playlist.name, count: entries.count) { Cover(id: playlist.shownCover ?? entries.first?.track.coverID, points: 60) }
+        }
+    }
+}
+
+private struct PictureRow<Picture: View>: View {
+    let title: String
+    var count: Int?
+    @ViewBuilder let picture: Picture
+
+    var body: some View {
         HStack(spacing: 12) {
-            picture().frame(width: 52, height: 52).background(.white.opacity(0.08)).clipShape(.rect(cornerRadius: 8))
+            picture.frame(width: 52, height: 52).background(.white.opacity(0.08)).clipShape(.rect(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).lineLimit(1)
                 if let count { Text("\(count) \(count == 1 ? "song" : "songs")").font(.mono(.footnote)).foregroundStyle(.secondary) }
@@ -130,7 +146,6 @@ struct PlaylistView: View {
                 .plainRow()
             }
             .songList()
-            .buttonStyle(.plain)
             .environment(\.editMode, $editMode)
             .selecting(selection, from: tracks)
             .navigationBarTitleDisplayMode(.inline)
@@ -148,19 +163,20 @@ struct PlaylistView: View {
                                 Button("Delete playlist", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                             }
                         }
+                        // On the list, it would point at a song.
+                        .confirmationDialog(
+                            playlist.serverID == nil ? "Delete this playlist?" : "Delete this playlist here and on the server?",
+                            isPresented: $confirmsDelete, titleVisibility: .visible
+                        ) {
+                            Button("Delete playlist", role: .destructive) {
+                                dismiss()
+                                library.changePlaylists { $0.delete(id) }
+                            }
+                        } message: { Text("The songs stay in your library.") }
                     }
                 }
             }
             .sheet(isPresented: $isEditing) { PlaylistEditView(playlist: playlist, songCover: tracks.first?.coverID) }
-            .confirmationDialog(
-                playlist.serverID == nil ? "Delete this playlist?" : "Delete this playlist here and on the server?",
-                isPresented: $confirmsDelete, titleVisibility: .visible
-            ) {
-                Button("Delete playlist", role: .destructive) {
-                    dismiss()
-                    library.changePlaylists { $0.delete(id) }
-                }
-            } message: { Text("The songs stay in your library.") }
         } else {
             Blank("This playlist is gone", "music.note.list")
         }
@@ -203,7 +219,7 @@ private struct PlaylistEditView: View {
                 }
                 Section {
                     PhotosPicker("Choose a cover", selection: $photo, matching: .images).tint(.blue)
-                    if !removesCover, picture != nil || playlist.shownCover != nil {
+                    if !removesCover, picture != nil || playlist.hasOwnCover == true {
                         Button("Use the automatic cover") { (photo, picture, removesCover, problem) = (nil, nil, true, nil) }.tint(.blue)
                     }
                     if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
@@ -305,6 +321,6 @@ struct PlaylistPicker: View {
     }
 }
 
-private extension String {
+extension String {
     var isBlank: Bool { allSatisfy(\.isWhitespace) }
 }

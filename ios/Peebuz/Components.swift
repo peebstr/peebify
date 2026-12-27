@@ -263,7 +263,7 @@ private struct TrackMenu: ViewModifier {
                         Button("Remove download", systemImage: "trash", role: .destructive) { library.downloads.remove([track]) }
                     } else if library.downloads.isActive(track) {
                         Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel([track]) }
-                    } else if let server = library.server {
+                    } else if library.isOnline, let server = library.server {
                         Button("Download", systemImage: "arrow.down") { library.downloads.start([track], from: server) }
                     }
                     Button("Song info", systemImage: "info.circle") { showsInfo = true }
@@ -313,7 +313,7 @@ struct PlayButtons: View {
             action("Play", "play.fill") { player.play(tracks, at: tracks.firstIndex(where: library.isPlayable) ?? 0) }
             action("Shuffle", "shuffle") { player.play(tracks, shuffled: true) }
         }
-        .disabled(tracks.isEmpty)
+        .disabled(!tracks.contains(where: library.isPlayable))
     }
 
     private func action(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {

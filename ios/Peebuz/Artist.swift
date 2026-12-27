@@ -66,8 +66,7 @@ struct ArtistView: View {
     let name: String
 
     var body: some View {
-        let albums = Album.newestFirst(library.albums.filter { $0.artist == name })
-        let guest = library.tracks.filter { $0.artist == name && $0.albumArtist != name }
+        let (albums, guest) = library.music(by: name)
         let tracks = albums.flatMap(\.tracks) + guest
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {

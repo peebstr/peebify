@@ -87,7 +87,7 @@ struct EditView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(edit.title.isEmpty || isBusy) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(edit.title.isBlank || edit.artist.isBlank || isBusy) }
             }
         }
         .presentationBackground(.black)
@@ -208,7 +208,7 @@ struct AlbumEditView: View {
                         }
                         dismiss()
                     }
-                    .tint(.blue).disabled(title.isEmpty || artist.isEmpty || isBusy)
+                    .tint(.blue).disabled(title.isBlank || artist.isBlank || isBusy)
                 }
             }
         }
@@ -228,7 +228,8 @@ struct AlbumEditView: View {
         problem = nil
         let first = album.tracks.first { $0.importedPath != nil } ?? album.tracks[0]
         let song = MusicBrainz.Song(
-            title: first.title, artist: first.artist, album: title, disc: first.disc, number: first.number, duration: first.duration,
+            // The album's artist can be "Various Artists", so the song's own is used unless you changed it.
+            title: first.title, artist: artist == album.artist ? first.artist : artist, album: title, disc: first.disc, number: first.number, duration: first.duration,
             tags: library.importedFile(first).flatMap(FLACFile.init(url:))?.tags ?? [:]
         )
         do {

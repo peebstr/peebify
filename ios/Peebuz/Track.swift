@@ -150,6 +150,26 @@ enum Order: String, CaseIterable {
 
 struct Genre: Hashable { let name: String, count: Int }
 
+/// Someone with an album, or only with songs on other people's.
+struct Artist: Identifiable {
+    var id: String { name }
+    let name: String
+    let albums: [Album]
+    let songs: [Track]
+
+    static func all(in albums: [Album]) -> [Artist] {
+        let own = Dictionary(grouping: albums, by: \.artist)
+        let guests = Dictionary(grouping: albums.lazy.flatMap(\.tracks).filter { own[$0.mainArtist] == nil }, by: \.mainArtist)
+        return (own.map { Artist(name: $0, albums: $1, songs: []) } + guests.map { Artist(name: $0, albums: [], songs: $1) })
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    var details: String {
+        if albums.isEmpty { return "Appears on \(songs.count) \(songs.count == 1 ? "song" : "songs")" }
+        return "\(albums.count) \(albums.count == 1 ? "album" : "albums")"
+    }
+}
+
 struct Album: Identifiable, Hashable {
     let id: String
     let title: String

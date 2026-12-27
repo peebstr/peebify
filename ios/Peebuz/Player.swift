@@ -72,13 +72,12 @@ final class Player {
 
     func play(_ tracks: [Track], at start: Int = 0, shuffled: Bool = false, bySiri: Bool = false) {
         guard tracks.indices.contains(start) else { return }
-        ordered = tracks
-        isShuffled = shuffled
-        queue = shuffled ? tracks.shuffled() : tracks
-        guard let first = shuffled ? queue.firstIndex(where: library.isPlayable) : start else {
+        let new = shuffled ? tracks.shuffled() : tracks
+        guard let first = shuffled ? new.firstIndex(where: library.isPlayable) : library.isPlayable(tracks[start]) ? start : nil else {
             failure = "Nothing here is on this iPhone, and the server is offline."
             return
         }
+        (queue, ordered, isShuffled) = (new, tracks, shuffled)
         load(first)
         saveQueue()
         if !bySiri, #available(iOS 27.0, *) { donatePlay(tracks[start], shuffled: shuffled) }
@@ -96,7 +95,7 @@ final class Player {
     }
 
     func next() {
-        if let index = following(wrapping: true) { load(index) }
+        if let index = following(wrapping: repeats != .off) { load(index) } else { ended() }
     }
 
     func previous() {

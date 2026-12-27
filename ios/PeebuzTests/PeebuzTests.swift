@@ -520,6 +520,38 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(try MusicBrainz.matches(Data(json.utf8), for: .init(title: "Zebra", artist: "Q", album: "", disc: 1, number: 0, duration: 0)), [])
     }
 
+    private func made(_ title: String, _ artist: String, album: String = "Album", by albumArtist: String? = nil) -> Track {
+        Track(id: UUID().uuidString, title: title, artist: artist, album: album, albumArtist: albumArtist ?? artist, albumID: album, format: "FLAC")
+    }
+
+    @MainActor
+    func testSearchPutsTheBestTitlesFirst() {
+        let songs = [made("Other", "Blue Band"), made("Kind of Blue", "A"), made("Blue Train", "B"), made("Blüe", "C"), made("Red", "D")]
+        XCTAssertEqual(Library.search(" blue ", in: songs).map(\.title), ["Blüe", "Blue Train", "Kind of Blue", "Other"])
+        XCTAssertEqual(Library.search("  ", in: songs), [])
+    }
+
+    func testListsGuestsAmongTheArtists() {
+        let albums = Album.group([
+            made("1", "Zoe"), made("2", "Zoe feat. Al"), made("3", "Guest", album: "Mix", by: "Various Artists"), made("4", "Zoe", album: "Mix", by: "Various Artists"),
+        ].map { var song = $0; if song.title == "2" { song.albumArtist = "Zoe" }; return song })
+        let artists = Artist.all(in: albums)
+        XCTAssertEqual(artists.map(\.name), ["Guest", "Various Artists", "Zoe"])
+        XCTAssertEqual(artists.map(\.details), ["Appears on 1 song", "1 album", "1 album"])
+    }
+
+    @MainActor
+    func testKeepsTheQueueWhenNothingCanPlay() {
+        let player = Player(library: Library())
+        let before = player.queue.map(\.id)
+        for shuffled in [false, true] {
+            player.play([made("Not here", "A")], shuffled: shuffled)
+            XCTAssertEqual(player.queue.map(\.id), before)
+            XCTAssertNotNil(player.failure)
+            player.failure = nil
+        }
+    }
+
     func testLooksUpByTagsAndIDs() throws {
         let (recording, release) = (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
         var song = MusicBrainz.Song(title: "What? (a+b)", artist: "Unknown Artist", album: "Album", disc: 1, number: 3, duration: 201,

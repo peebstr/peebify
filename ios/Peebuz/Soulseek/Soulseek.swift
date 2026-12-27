@@ -41,6 +41,11 @@ final class Soulseek {
     private(set) var account = Keychain.load(Account.self, "soulseek")
     private(set) var finds: [Find] = []
     private(set) var groups: [FindGroup] = []
+    /// Better or more results that came in while you were looking. They would move the others.
+    private(set) var fresher: (finds: [Find], groups: [FindGroup])?
+    @ObservationIgnored private var isHolding = false
+    /// More than anyone scrolls through.
+    nonisolated static let mostShown = 2000
     /// The server turned down the name or password.
     private(set) var isRejected = false
     private(set) var isSearching = false
@@ -65,7 +70,7 @@ final class Soulseek {
     var wanted = UserDefaults.standard.value(Wanted.self, for: "soulseekWanted") ?? Wanted() {
         didSet {
             UserDefaults.standard.save(wanted, for: "soulseekWanted")
-            Task { await show() }
+            Task { await show(now: true) }
         }
     }
     private(set) var recent = UserDefaults.standard.stringArray(forKey: "soulseekRecent") ?? [] {
@@ -689,6 +694,7 @@ final class Soulseek {
         let mine = nextToken()
         searchToken = mine
         (finds, groups, found, callers, isSearching) = ([], [], [], [], true)
+        (fresher, isHolding) = (nil, false)
         var packet = Packet(26)
         packet.add(mine)
         packet.add(words)
@@ -726,15 +732,24 @@ final class Soulseek {
 
     func forgetSearches() { recent = [] }
 
-    private func show() async {
+    /// Once you touch the results, they stay where they are.
+    func hold() { if !groups.isEmpty { isHolding = true } }
+
+    func showFresher() {
+        if let fresher { (finds, groups) = fresher }
+        fresher = nil
+    }
+
+    private func show(now: Bool = false) async {
         let (token, wanted) = (searchToken, wanted)
         let ranked = await Self.rank(found, wanted)
         // A newer search or filter shows its own.
-        if token == searchToken, wanted == self.wanted { (finds, groups) = ranked }
+        guard token == searchToken, wanted == self.wanted else { return }
+        if isHolding, !now { fresher = ranked } else { (finds, groups, fresher) = (ranked.0, ranked.1, nil) }
     }
 
     @concurrent private static func rank(_ finds: [Find], _ wanted: Wanted) async -> ([Find], [FindGroup]) {
-        let ranked = Array(Find.ranked(wanted == Wanted() ? finds : finds.filter(wanted.matches)).prefix(2000))
+        let ranked = Array(Find.ranked(wanted == Wanted() ? finds : finds.filter(wanted.matches)).prefix(mostShown))
         return (ranked, FindGroup.grouped(ranked))
     }
 

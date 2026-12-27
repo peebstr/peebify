@@ -77,6 +77,8 @@ struct SoulseekView: View {
             .padding()
         }
         .scrollDismissesKeyboard(.immediately)
+        // Starts when a finger goes down, before it moves.
+        .onScrollPhaseChange { if $1 != .idle { soulseek.hold() } }
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Song, album or artist")
         .searchFocused($isTyping)
         .searchSuggestions { if text.isEmpty, hasSearched { recent } }
@@ -125,11 +127,18 @@ struct SoulseekView: View {
         if hasSearched {
             HStack {
                 Text("Results").font(.mono(.title2, .bold))
-                Text("\(soulseek.finds.count)").foregroundStyle(.secondary)
+                Text(soulseek.finds.count.formatted() + (soulseek.finds.count == Soulseek.mostShown ? "+" : "")).foregroundStyle(.secondary)
                 Spacer()
                 if soulseek.isSearching { ProgressView() }
             }
             filters
+            if soulseek.fresher != nil {
+                Button("Show new results", systemImage: "arrow.clockwise") {
+                    soulseek.showFresher()
+                    shown = Self.batch
+                }
+                .buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.subheadline, .bold)).frame(minHeight: 44).contentShape(.rect)
+            }
             if soulseek.finds.isEmpty, !soulseek.isSearching, soulseek.status == .online {
                 Text(soulseek.wanted == .init() ? "Nothing found. Soulseek's server ignores searches for some artists without saying so."
                     : "Nothing found with these filters.")

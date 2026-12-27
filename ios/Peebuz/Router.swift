@@ -9,9 +9,14 @@ final class Router {
     var home = NavigationPath()
     var library = NavigationPath()
     var search = NavigationPath()
+    /// The album or artist page you're looking at.
+    @ObservationIgnored fileprivate var shown: String?
+
+    static func key(_ value: some Hashable) -> String? { (value as? Album).map { "album " + $0.id } ?? (value as? String).map { "artist " + $0 } }
 
     /// Opens an album or artist in the current tab. Soulseek has none, so the library takes over.
     func open(_ value: some Hashable) {
+        if place != .soulseek, let key = Self.key(value), key == shown { return }
         switch place {
         case .home: home.append(value)
         case .search: search.append(value)
@@ -25,12 +30,21 @@ final class Router {
 
 enum Shelf: Hashable { case favorites, history }
 
+private struct Shown: ViewModifier {
+    @Environment(Router.self) private var router
+    let key: String?
+
+    func body(content: Content) -> some View {
+        content.onAppear { router.shown = key }.onDisappear { if router.shown == key { router.shown = nil } }
+    }
+}
+
 extension View {
     func libraryDestinations() -> some View {
-        navigationDestination(for: Album.self) { AlbumView(shown: $0) }
+        navigationDestination(for: Album.self) { AlbumView(shown: $0).modifier(Shown(key: Router.key($0))) }
             .navigationDestination(for: Mix.self) { MixView(mix: $0) }
             .navigationDestination(for: UUID.self) { PlaylistView(id: $0) }
-            .navigationDestination(for: String.self) { ArtistView(name: $0) }
+            .navigationDestination(for: String.self) { ArtistView(name: $0).modifier(Shown(key: Router.key($0))) }
             .navigationDestination(for: Genre.self) { GenreView(genre: $0) }
             .navigationDestination(for: Shelf.self) { shelf in
                 switch shelf {

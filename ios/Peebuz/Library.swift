@@ -106,6 +106,12 @@ final class Library {
 
     func isPlayable(_ track: Track) -> Bool { localFile(track) != nil || isOnline && !Track.isImported(track.id) }
 
+    /// An artist's albums, newest first, and their songs on other people's.
+    func music(by artist: String) -> (albums: [Album], guest: [Track]) {
+        let own = albums.filter { $0.artist == artist }, ids = Set(own.map(\.id))
+        return (Album.newestFirst(own), tracks.filter { $0.mainArtist == artist && !ids.contains($0.albumID) })
+    }
+
     var favoriteTracks: [Track] { tracks.filter { favorites.contains($0.id) } }
 
     func filtered(_ tracks: [Track]) -> [Track] {
@@ -452,10 +458,19 @@ final class Library {
         return nil
     }
 
-    func search(_ text: String) -> [Track] {
-        let words = text.split(separator: " ")
+    func search(_ text: String) -> [Track] { Self.search(text, in: tracks) }
+
+    static func search(_ text: String, in tracks: [Track]) -> [Track] {
+        let text = text.trimmingCharacters(in: .whitespaces), words = text.split(separator: " ")
         guard !words.isEmpty else { return [] }
-        return tracks.filter { $0.matches(words) }
+        // Songs called that first, then those that start with it or have it in the title, then the artists' and albums' songs.
+        func place(_ track: Track) -> Int {
+            if track.title.compare(text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame { return 0 }
+            if track.title.range(of: text, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil { return 1 }
+            return words.allSatisfy(track.title.localizedStandardContains) ? 2 : 3
+        }
+        let found = Dictionary(grouping: tracks.filter { $0.matches(words) }, by: place)
+        return (0...3).flatMap { found[$0] ?? [] }
     }
 
     /// Everything for "some music", otherwise matches with exact titles first and albums in order.

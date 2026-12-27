@@ -60,6 +60,7 @@ struct LibraryView: View {
                 .disabled(section == .artists || section == .playlists)
                 Button("Filters", systemImage: "line.3.horizontal.decrease") { showsFilter = true }
                     .tint(library.filter.isOn ? .blue : .white)
+                    .disabled(section == .playlists)
                     .accessibilityValue(library.filter.summary)
             }
         }
@@ -97,11 +98,11 @@ private struct ArtistList: View {
     let albums: [Album]
 
     var body: some View {
-        let artists = Dictionary(grouping: albums, by: \.artist).sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+        let artists = Artist.all(in: albums)
         List {
-            ForEach(Order.Part.split(artists.map(\.key))) { part in
+            ForEach(Order.Part.split(artists.map(\.name))) { part in
                 Section {
-                    ForEach(artists[part.range], id: \.key) { ArtistRow(name: $0, albums: $1) }.plainRow()
+                    ForEach(artists[part.range]) { ArtistRow(artist: $0) }.plainRow()
                 }
                 .sectionIndexLabel(part.letter)
             }
@@ -112,16 +113,15 @@ private struct ArtistList: View {
 }
 
 struct ArtistRow: View {
-    let name: String
-    let albums: [Album]
+    let artist: Artist
 
     var body: some View {
-        NavigationLink(value: name) {
+        NavigationLink(value: artist.name) {
             HStack(spacing: 12) {
-                Cover(id: albums[0].coverTrack.coverID, points: 60).frame(width: 52, height: 52).clipShape(.circle)
+                Cover(id: (artist.albums.first?.coverTrack ?? artist.songs.first)?.coverID, points: 60).frame(width: 52, height: 52).clipShape(.circle)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).lineLimit(1)
-                    Text("\(albums.count) \(albums.count == 1 ? "album" : "albums")").font(.mono(.footnote)).foregroundStyle(.secondary)
+                    Text(artist.name).lineLimit(1)
+                    Text(artist.details).font(.mono(.footnote)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -345,7 +345,7 @@ struct SearchView: View {
             .selecting(selection, from: library.search(text))
             .tabRoot("Search")
             .libraryDestinations()
-            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, albums, artists")
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, albums, artists, playlists")
             .searchFocused($isTyping)
             // The keyboard would cover the player.
             .onChange(of: player.index) { isTyping = false }
@@ -392,21 +392,26 @@ struct SearchView: View {
 
 private struct SearchResults: View {
     @Environment(Library.self) private var library
+    @State private var showsArtists = false
+    @State private var showsAlbums = false
     let text: String
 
     var body: some View {
         let words = text.split(separator: " ")
         let results = library.search(text)
         let albums = library.albums.filter { album in words.allSatisfy { "\(album.title) \(album.artist)".localizedStandardContains($0) } }
-        let artists = Dictionary(grouping: albums.filter { album in words.allSatisfy { album.artist.localizedStandardContains($0) } }, by: \.artist)
-            .sorted { $0.key.localizedStandardCompare($1.key) == .orderedAscending }
+        let artists = Artist.all(in: library.albums).filter { artist in words.allSatisfy(artist.name.localizedStandardContains) }
+        let playlists = library.playlists.all.filter { playlist in words.allSatisfy(playlist.name.localizedStandardContains) }
         List {
             if !artists.isEmpty {
-                Section { ForEach(artists.prefix(3), id: \.key) { ArtistRow(name: $0, albums: $1) }.plainRow() } header: { header("Artists") }
+                Section {
+                    ForEach(showsArtists ? artists[...] : artists.prefix(3)) { ArtistRow(artist: $0) }.plainRow()
+                    if !showsArtists, artists.count > 3 { more(artists.count, "artists") { showsArtists = true } }
+                } header: { header("Artists") }
             }
             if !albums.isEmpty {
                 Section {
-                    ForEach(albums.prefix(5)) { album in
+                    ForEach(showsAlbums ? albums[...] : albums.prefix(5)) { album in
                         NavigationLink(value: album) {
                             HStack(spacing: 12) {
                                 Cover(id: album.coverTrack.coverID, points: 60).frame(width: 52, height: 52).clipShape(.rect(cornerRadius: 8))
@@ -420,13 +425,26 @@ private struct SearchResults: View {
                         .modifier(AlbumMenu(album: album))
                     }
                     .plainRow()
+                    if !showsAlbums, albums.count > 5 { more(albums.count, "albums") { showsAlbums = true } }
                 } header: { header("Albums") }
+            }
+            if !playlists.isEmpty {
+                Section { ForEach(playlists) { PlaylistRow(playlist: $0) }.plainRow() } header: { header("Playlists") }
             }
             if !results.isEmpty { Section { TrackRows(tracks: results) } header: { header("Songs") } }
         }
         .songList()
-        .overlay { if results.isEmpty { Blank("No results", "magnifyingglass", "Nothing in your library matches \"\(text)\".") } }
+        .onChange(of: text) { (showsArtists, showsAlbums) = (false, false) }
+        .overlay {
+            if results.isEmpty, artists.isEmpty, albums.isEmpty, playlists.isEmpty {
+                Blank("No results", "magnifyingglass", "Nothing in your library matches \"\(text)\".")
+            }
+        }
     }
 
     private func header(_ title: String) -> some View { Text(title).font(.mono(.footnote, .bold)) }
+
+    private func more(_ count: Int, _ things: String, show: @escaping () -> Void) -> some View {
+        Button("Show all \(count) \(things)") { withAnimation(nil, show) }.font(.mono(.footnote, .bold)).foregroundStyle(.blue).plainRow()
+    }
 }

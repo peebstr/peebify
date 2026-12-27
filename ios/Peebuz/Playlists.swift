@@ -21,6 +21,8 @@ struct Playlist: Codable, Equatable, Identifiable {
     var serverCover: String?
     /// Waits here until the server has it.
     var coverChange: CoverChange?
+    /// The server doesn't say whether it made the cover itself, so this only knows about covers chosen here.
+    var hasOwnCover: Bool?
 
     /// Nil shows the first song's cover.
     var shownCover: String? {
@@ -104,7 +106,7 @@ final class Playlists {
     /// Doesn't count as an edit, because it can't clash with one on the server.
     func changeCover(_ id: UUID, _ change: Playlist.CoverChange) {
         guard self[id]?.isReadOnly == false else { return }
-        update(id) { $0.coverChange = change }
+        update(id) { ($0.coverChange, $0.hasOwnCover) = (change, change != .removed) }
     }
 
     func delete(_ id: UUID) {

@@ -29,7 +29,6 @@ struct SoulseekView: View {
             Group {
                 if soulseek.account == nil, soulseek.downloads.isEmpty { signedOut } else { content }
             }
-            .navigationTitle("Soulseek")
             .navigationDestination(for: Place.self) { place in
                 if case .inside(let catalog, let folder) = place { FolderView(catalog: catalog, folder: folder) } else { CatalogView(place: place) }
             }
@@ -38,7 +37,7 @@ struct SoulseekView: View {
                     Button("Messages", systemImage: soulseek.unread > 0 ? "envelope.badge" : "envelope") { showsMessages = true }
                 }
             }
-            .settingsButton()
+            .tabRoot("Soulseek")
             .sheet(isPresented: $showsSignIn) { Sheet { SoulseekSettings() } }
             .sheet(isPresented: $showsMessages) { SoulseekMessages() }
         }
@@ -455,7 +454,7 @@ struct SoulseekSettings: View {
             }
             .listRowBackground(Color.white.opacity(0.08))
             Section {
-                NavigationLink("Connection log") { SoulseekLog() }
+                NavigationLink("Connection log") { SoulseekLog().blackPage() }
             } footer: {
                 Text("Shows why searches or downloads fail. It has no names, addresses or searches in it, and is cleared when Peebuz closes.")
             }
@@ -523,6 +522,6 @@ private struct SoulseekMessages: View {
             .onAppear { soulseek.unread = 0 }
             .onDisappear { soulseek.unread = 0 }
         }
-        .presentationBackground { Style.sheet }
+        .presentationBackground(.black)
     }
 }

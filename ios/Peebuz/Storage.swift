@@ -1,3 +1,4 @@
+import CryptoKit
 import UIKit
 
 enum Storage {
@@ -15,6 +16,12 @@ enum Storage {
     static let edits = URL.applicationSupportDirectory.appending(path: "edits.json")
     static let known = URL.applicationSupportDirectory.appending(path: "imported.json")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
+
+    /// The start of an imported FLAC file as it was before you edited it.
+    static func original(_ path: String) -> URL {
+        let name = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+        return URL.applicationSupportDirectory.appending(path: "Originals/" + name)
+    }
 
     private static func folder(_ name: String) -> URL {
         var url = URL.applicationSupportDirectory.appending(path: name, directoryHint: .isDirectory)

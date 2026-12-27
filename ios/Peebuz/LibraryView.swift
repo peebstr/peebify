@@ -15,11 +15,9 @@ struct LibraryView: View {
             Group {
                 if library.tracks.isEmpty { EmptyLibrary() } else { content }
             }
-            .navigationTitle("Library")
-            .navigationBarTitleDisplayMode(.inline)
             .libraryDestinations()
             .toolbar { toolbar }
-            .settingsButton()
+            .tabRoot("Library")
             .sheet(isPresented: $showsFilter) { FilterView() }
         }
     }
@@ -191,17 +189,22 @@ private struct AlbumMenu: ViewModifier {
     @State private var isAdding = false
     @State private var isEditing = false
     @State private var confirmsDelete = false
+    @State private var confirmsRemoval = false
     let album: Album
 
     func body(content: Content) -> some View {
         content
             .contextMenu {
-                Button("Play", systemImage: "play") { player.play(album.tracks, at: album.tracks.firstIndex(where: library.isPlayable) ?? 0) }
-                Button("Shuffle", systemImage: "shuffle") { player.play(album.tracks, shuffled: true) }
-                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(album.tracks) }
-                Button("Add to queue", systemImage: "text.append") { player.playLast(album.tracks) }
-                Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
-                Button("Go to artist", systemImage: "person") { router.open(album.artist) }
+                ControlGroup {
+                    Button("Play", systemImage: "play") { player.play(album.tracks, at: album.tracks.firstIndex(where: library.isPlayable) ?? 0) }
+                    Button("Shuffle", systemImage: "shuffle") { player.play(album.tracks, shuffled: true) }
+                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(album.tracks) }
+                }
+                Section {
+                    Button("Add to queue", systemImage: "text.append") { player.playLast(album.tracks) }
+                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                    Button("Go to artist", systemImage: "person") { router.open(album.artist) }
+                }
                 let missing = album.tracks.filter { library.localFile($0) == nil && !library.downloads.isActive($0) }
                 if !missing.isEmpty, let server = library.server, library.isOnline {
                     Button("Download", systemImage: "arrow.down") { library.downloads.start(missing, from: server) }
@@ -210,7 +213,7 @@ private struct AlbumMenu: ViewModifier {
                     Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel(album.tracks) }
                 }
                 if album.tracks.contains(where: { library.downloads.file($0) != nil }) {
-                    Button("Remove downloads", systemImage: "trash", role: .destructive) { library.downloads.remove(album.tracks) }
+                    Button("Remove downloads", systemImage: "trash", role: .destructive) { confirmsRemoval = true }
                 }
                 if album.tracks.contains(where: { $0.importedPath != nil }) {
                     Button("Edit album", systemImage: "pencil") { isEditing = true }
@@ -218,6 +221,9 @@ private struct AlbumMenu: ViewModifier {
                 if album.tracks.contains(where: { library.importedFile($0) != nil }) {
                     Button("Delete from this iPhone", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                 }
+            }
+            .confirmationDialog("Remove these downloads from this iPhone?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
+                Button("Remove downloads", role: .destructive) { library.downloads.remove(album.tracks) }
             }
             .deletion(of: album.tracks.filter { library.importedFile($0) != nil }, isPresented: $confirmsDelete)
             .sheet(isPresented: $isEditing) { AlbumEditView(album: album) }
@@ -337,8 +343,7 @@ struct SearchView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .selecting(selection, from: library.search(text))
-            .navigationTitle("Search")
-            .settingsButton()
+            .tabRoot("Search")
             .libraryDestinations()
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, albums, artists")
             .searchFocused($isTyping)

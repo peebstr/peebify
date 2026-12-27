@@ -201,12 +201,13 @@ struct PlaylistPicker: View {
                 .listRowBackground(Color.white.opacity(0.08))
             }
             .scrollContentBackground(.hidden)
+            .listSectionSpacing(.default)
             .navigationTitle("Add to playlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
-        .presentationBackground { Style.sheet }
+        .presentationBackground(.black)
     }
 
     private func create() {

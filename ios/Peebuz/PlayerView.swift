@@ -46,6 +46,7 @@ struct PlayerView: View {
     @State private var showsBitRate = false
     @State private var showsLyrics = false
     @State private var isAdding = false
+    @State private var info: Track?
     @State private var staleLyrics: String?
     @State private var lyricsLookups = 0
 
@@ -73,14 +74,17 @@ struct PlayerView: View {
                     Menu {
                         Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
                         if let album {
-                            Button("Go to album", systemImage: "square.stack") { open(album) }
-                            Button("Go to artist", systemImage: "person") { openArtist() }
+                            Section {
+                                Button("Go to album", systemImage: "square.stack") { open(album) }
+                                Button("Go to artist", systemImage: "person") { openArtist() }
+                            }
                         }
                         Button("Look up lyrics again", systemImage: "arrow.clockwise") {
                             staleLyrics = player.current?.id
                             lyricsLookups += 1
                             if !showsLyrics { toggleLyrics() }
                         }
+                        Button("Song info", systemImage: "info.circle") { info = player.current }
                     } label: {
                         Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
                     }
@@ -102,8 +106,9 @@ struct PlayerView: View {
         .padding(.bottom, 8)
         .background(.black)
         .sheet(isPresented: $showsQueue) {
-            QueueView().presentationDetents([.medium, .large]).presentationBackground { Style.sheet }
+            QueueView().presentationDetents([.medium, .large]).presentationBackground(.black)
         }
+        .sheet(item: $info) { SongInfo(shown: $0) }
         .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: player.current.map { [$0] } ?? []).labelStyle(.automatic) }
     }
 

@@ -54,8 +54,6 @@ enum Style {
     /// For thin icons, which look darker than text.
     static let brightAccent = Color(red: 0.84, green: 0.76, blue: 1)
 
-    static var sheet: some View { Rectangle().fill(.ultraThinMaterial).overlay(.black.opacity(0.6)) }
-
     @MainActor static func apply() {
         func font(_ face: Font.Face, _ size: CGFloat) -> UIFont { UIFont(name: face.rawValue, size: size) ?? .systemFont(ofSize: size) }
         UINavigationBar.appearance().largeTitleTextAttributes = [.font: font(.bold, 30)]

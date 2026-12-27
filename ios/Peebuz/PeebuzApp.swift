@@ -66,8 +66,9 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showsPlayer) {
             PlayerView().navigationTransition(.zoom(sourceID: "player", in: space))
         }
-        .alert("Peebuz", isPresented: Binding { notice != nil } set: { if !$0 { library.message = nil; library.downloads.failure = nil } }) {
-        } message: { Text(notice ?? "") }
+        .alert(
+            notice?.title ?? "", isPresented: Binding { notice != nil } set: { if !$0 { library.notice = nil; library.downloads.failure = nil } }, presenting: notice
+        ) { _ in } message: { if !$0.text.isEmpty { Text($0.text) } }
         .alert(
             "Download on mobile data?", isPresented: Binding { library.downloads.asking != nil } set: { if !$0 { library.downloads.asking = nil } },
             presenting: library.downloads.asking
@@ -78,5 +79,5 @@ struct RootView: View {
         } message: { _ in Text("Peebuz remembers your answer. You can change it in Settings.") }
     }
 
-    private var notice: String? { library.message ?? library.downloads.failure }
+    private var notice: Notice? { library.notice ?? library.downloads.failure }
 }

@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Changes how an imported song shows up in Peebuz. The file keeps its own tags.
+/// Corrects an imported song: in the file if it's a FLAC, otherwise only in Peebuz.
 struct EditView: View {
     @Environment(Library.self) private var library
+    @Environment(Soulseek.self) private var soulseek
     @Environment(\.dismiss) private var dismiss
     let track: Track
     @State private var edit: Edit
@@ -61,13 +62,14 @@ struct EditView: View {
                         }
                     }
                 } footer: {
-                    Text("Sends the title and artist to MusicBrainz. Changes stay in Peebuz, and the file keeps its own tags.")
+                    Text("Sends the title and artist to MusicBrainz. " + (track.format == "FLAC"
+                        ? "Changes are saved in the file, and you can undo them here." : "Changes stay in Peebuz, and the file keeps its own tags."))
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 if library.isEdited(track) {
                     Section {
-                        Button("Go back to the file's own details", role: .destructive) {
-                            library.edit(track, nil)
+                        Button("Go back to the original details", role: .destructive) {
+                            apply(nil)
                             dismiss()
                         }
                     }
@@ -76,6 +78,7 @@ struct EditView: View {
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
+            .listSectionSpacing(.default)
             .navigationTitle("Edit details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -83,7 +86,7 @@ struct EditView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(edit.title.isEmpty || isBusy) }
             }
         }
-        .presentationBackground { Style.sheet }
+        .presentationBackground(.black)
     }
 
     private func field(_ name: String, _ text: Binding<String>) -> some View {
@@ -111,14 +114,23 @@ struct EditView: View {
     private func save() {
         edit.number = Int(number) ?? 0
         edit.disc = Int(disc) ?? 1
-        library.edit(track, edit, cover: cover)
+        apply(edit)
         dismiss()
+    }
+
+    private func apply(_ edit: Edit?) {
+        Task {
+            await library.edit(track, edit, cover: cover)
+            // The file may have a new size.
+            await soulseek.updateShares()
+        }
     }
 }
 
 /// Changes what an album's imported songs have in common.
 struct AlbumEditView: View {
     @Environment(Library.self) private var library
+    @Environment(Soulseek.self) private var soulseek
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var artist: String
@@ -175,7 +187,10 @@ struct AlbumEditView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        library.edit(album, title: title, artist: artist, cover: cover)
+                        Task {
+                            await library.edit(album, title: title, artist: artist, cover: cover)
+                            await soulseek.updateShares()
+                        }
                         dismiss()
                     }
                     .tint(.blue).disabled(title.isEmpty || artist.isEmpty || isBusy)
@@ -185,8 +200,10 @@ struct AlbumEditView: View {
     }
 
     private var scope: String {
-        let count = album.tracks.count { $0.importedPath != nil }
-        let songs = "Changes \(count) \(count == 1 ? "song" : "songs") in Peebuz. The files keep their own tags."
+        let imported = album.tracks.filter { $0.importedPath != nil }
+        let count = imported.count, inFiles = imported.count { $0.format == "FLAC" }
+        let songs = "Changes \(count) \(count == 1 ? "song" : "songs"). " + (inFiles == count ? "The changes are saved in the files."
+            : inFiles == 0 ? "The files keep their own tags." : "The changes are saved in the FLAC files. The others keep their own tags.")
         return count == album.tracks.count ? songs : songs + " Songs from your server stay as they are."
     }
 

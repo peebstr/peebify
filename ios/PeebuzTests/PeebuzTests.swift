@@ -121,6 +121,13 @@ final class PeebuzTests: XCTestCase {
         XCTAssertFalse(track.matches(["various", "other"]))
     }
 
+    @MainActor func testGreetsByTheHour() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let words = [4, 5, 11, 12, 16, 17, 23].map { HomeView.greeting(at: Date(timeIntervalSince1970: Double($0) * 3600), in: calendar) }
+        XCTAssertEqual(words, ["Good evening", "Good morning", "Good morning", "Good afternoon", "Good afternoon", "Good evening", "Good evening"])
+    }
+
     func testGoToArtistFollowsTheSong() {
         func main(_ artist: String, on albumArtist: String) -> String {
             Track(id: "1", title: "T", artist: artist, album: "B", albumArtist: albumArtist, albumID: "b", format: "FLAC").mainArtist
@@ -326,6 +333,38 @@ final class PeebuzTests: XCTestCase {
         player.toggle()
     }
 
+    @MainActor func testStopsAfterTheLastSong() async throws {
+        let name = "end-\(UUID().uuidString).wav"
+        let file = Storage.imports.appending(path: name)
+        try FileManager.default.copyItem(at: noise(rate: 44100), to: file)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let player = Player(library: Library())
+        let song = track("import:" + name, path: name)
+        // Removing the rest of the queue leaves a last song that had another one lined up.
+        player.play([song, song], bySiri: true)
+        for _ in 0..<100 where player.time < 0.3 { try await Task.sleep(for: .milliseconds(50)) }
+        player.remove(at: [1])
+        player.seek(to: 7)
+        for _ in 0..<100 where player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertFalse(player.isBuffering)
+        XCTAssertEqual(player.time, 0)
+        XCTAssertEqual(player.current, song)
+
+        player.resume()
+        for _ in 0..<100 where player.time < 0.3 { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssert(0.3..<3 ~= player.time, "Play starts the song again")
+
+        // With a song left, it goes on.
+        player.playNext([song])
+        player.seek(to: 7)
+        for _ in 0..<100 where player.index == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(player.index, 1)
+        for _ in 0..<100 where player.time < 0.3 { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(player.isPlaying)
+        player.toggle()
+    }
+
     private func soulseekReply(_ files: [(path: String, size: UInt64, attributes: [(UInt32, Int)])]) -> Data {
         var packet = Packet()
         packet.add("someone")
@@ -490,7 +529,7 @@ final class PeebuzTests: XCTestCase {
         let raw = try XCTUnwrap(library.tracks.first { $0.importedPath == folder + "/raw.wav" })
         var edit = Edit(raw)
         (edit.title, edit.artist, edit.album, edit.albumArtist) = ("Beyoncé \(folder)", "Some Artist", "Album", "")
-        library.edit(raw, edit)
+        await library.edit(raw, edit)
 
         let reopened = Library()
         await reopened.rescan()
@@ -515,6 +554,60 @@ final class PeebuzTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         XCTAssertFalse(reopened.tracks.contains { $0.id == raw.id })
         XCTAssertFalse(reopened.isEdited(edited))
+    }
+
+    @MainActor func testEditsAreWrittenIntoFLACFiles() async throws {
+        let folder = "Test-\(UUID().uuidString)"
+        let file = Storage.imports.appending(path: folder + "/a.flac"), broken = Storage.imports.appending(path: folder + "/b.flac")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let sound = Data([0xFF, 0xF8] + (0..<5000).map { UInt8($0 % 251) })
+        let tags = ["title=Old \(folder)", "ARTIST=A", "ARTIST=B", "ARTISTSORT=Z", "ALBUM=X", "TRACKNUMBER=1/9", "LYRICS=la=la", "MUSICBRAINZ_TRACKID=m"]
+        let original = flac(rate: 44100, bits: 16, samples: 44100, tags: tags, picture: [1, 2, 3]) + sound
+        try original.write(to: file)
+        // Tags without sound behind them.
+        let cut = flac(rate: 44100, bits: 16, samples: 44100, tags: ["TITLE=Cut \(folder)"])
+        try cut.write(to: broken)
+        let added = Date(timeIntervalSince1970: 1_600_000_000)
+        try FileManager.default.setAttributes([.creationDate: added], ofItemAtPath: file.path(percentEncoded: false))
+
+        let library = Library()
+        await library.rescan()
+        func song(_ library: Library, _ name: String) throws -> Track { try XCTUnwrap(library.tracks.first { $0.importedPath == "\(folder)/\(name).flac" }) }
+        var edit = Edit(try song(library, "a"))
+        // As long as the old title, so the size doesn't give the change away.
+        (edit.title, edit.artist, edit.number) = ("New \(folder)", "C", 3)
+        await library.edit(try song(library, "a"), edit, cover: Data([0x89, 9]))
+        XCTAssertNil(library.notice)
+
+        let data = try Data(contentsOf: file)
+        let written = try XCTUnwrap(FLACFile(data: data))
+        XCTAssertEqual(written.tags, ["TITLE": edit.title, "ARTIST": "C", "ALBUM": "X", "TRACKNUMBER": "3/9", "LYRICS": "la=la", "MUSICBRAINZ_TRACKID": "m", "ALBUMARTIST": "A, B"])
+        XCTAssertEqual(written.picture, Data([0x89, 9]))
+        XCTAssertEqual(data.suffix(sound.count), sound)
+        XCTAssertEqual(try FLACHead(data).size, data.count - sound.count)
+
+        let reopened = Library()
+        await reopened.rescan()
+        let edited = try song(reopened, "a")
+        XCTAssertEqual([edited.title, edited.artist, edited.albumArtist, "\(edited.number)"], [edit.title, "C", "A, B", "3"])
+        XCTAssertEqual(edited.created, added)
+        XCTAssertTrue(reopened.isEdited(edited))
+
+        edit = Edit(edited)
+        edit.album = "Second edit"
+        await reopened.edit(edited, edit)
+        await reopened.edit(try song(reopened, "a"), nil)
+        XCTAssertEqual(try Data(contentsOf: file), original, "undoing goes back to before the first edit")
+        XCTAssertEqual(try song(reopened, "a").title, "Old \(folder)")
+        XCTAssertFalse(reopened.isEdited(edited))
+
+        edit = Edit(try song(reopened, "b"))
+        edit.title = "Fixed \(folder)"
+        await reopened.edit(try song(reopened, "b"), edit)
+        XCTAssertEqual(try Data(contentsOf: broken), cut, "a file that can't be written is left alone")
+        XCTAssertEqual(try song(reopened, "b").title, edit.title)
+        XCTAssertNotNil(reopened.notice)
     }
 
     func testFilters() {

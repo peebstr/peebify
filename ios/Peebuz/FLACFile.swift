@@ -66,7 +66,7 @@ struct FLACFile {
         picture = bytes
     }
 
-    private struct Reader {
+    struct Reader {
         let data: Data
         var offset = 0
 

@@ -223,10 +223,9 @@ private struct TrackMenu: ViewModifier {
     @Environment(Player.self) private var player
     @Environment(Router.self) private var router
     @Environment(Selection.self) private var selection: Selection?
-    @State private var isEditing = false
+    @State private var showsInfo = false
     @State private var isAdding = false
     @State private var queued = 0
-    @State private var confirmsDelete = false
     let track: Track
     let isInAlbum: Bool
 
@@ -239,43 +238,47 @@ private struct TrackMenu: ViewModifier {
             .sensoryFeedback(.success, trigger: queued)
             .contextMenu {
                 let isFavorite = library.favorites.contains(track.id)
-                Button(isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: isFavorite ? "heart.slash" : "heart") {
-                    library.toggleFavorite(track)
+                ControlGroup {
+                    Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }
+                    Button("Queue", systemImage: "text.append") { player.playLast([track]) }.accessibilityLabel("Add to queue")
+                    Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
+                        .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
                 }
-                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }
-                Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }
-                Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
-                if let selection, !selection.isOn {
-                    Button("Select songs", systemImage: "checkmark.circle") { withAnimation { selection.start(with: track) } }
+                Section {
+                    Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }
+                    if let selection, !selection.isOn {
+                        Button("Select songs", systemImage: "checkmark.circle") { withAnimation { selection.start(with: track) } }
+                    }
                 }
                 if let album = library.album(of: track) {
-                    if !isInAlbum { Button("Go to album", systemImage: "square.stack") { router.open(album) } }
-                    Button("Go to artist", systemImage: "person") { router.open(track.mainArtist) }
+                    Section {
+                        if !isInAlbum { Button("Go to album", systemImage: "square.stack") { router.open(album) } }
+                        Button("Go to artist", systemImage: "person") { router.open(track.mainArtist) }
+                    }
                 }
-                if library.localFile(track) != nil, library.asPlayed(track).bitDepth > 0 {
-                    Button("Check quality", systemImage: "waveform") { Task { await library.checkQuality(track) } }
-                }
-                if let file = library.importedFile(track) { ShareLink("Share file", item: file) }
-                if track.importedPath != nil { Button("Edit details", systemImage: "pencil") { isEditing = true } }
-                if library.importedFile(track) != nil {
-                    Button("Delete from this iPhone", systemImage: "trash", role: .destructive) { confirmsDelete = true }
-                } else if library.downloads.file(track) != nil {
-                    Button("Remove download", systemImage: "trash", role: .destructive) { library.downloads.remove([track]) }
-                } else if library.downloads.isActive(track) {
-                    Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel([track]) }
-                } else if library.localFile(track) == nil, let server = library.server {
-                    Button("Download", systemImage: "arrow.down") { library.downloads.start([track], from: server) }
+                Section {
+                    if library.importedFile(track) != nil {
+                        // Deleting it is in the song info, further from a slip of the finger.
+                    } else if library.downloads.file(track) != nil {
+                        Button("Remove download", systemImage: "trash", role: .destructive) { library.downloads.remove([track]) }
+                    } else if library.downloads.isActive(track) {
+                        Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel([track]) }
+                    } else if let server = library.server {
+                        Button("Download", systemImage: "arrow.down") { library.downloads.start([track], from: server) }
+                    }
+                    Button("Song info", systemImage: "info.circle") { showsInfo = true }
                 }
             }
-            .deletion(of: [track], isPresented: $confirmsDelete)
-            .sheet(isPresented: $isEditing) { EditView(track: track) }
+            .sheet(isPresented: $showsInfo) { SongInfo(shown: track) }
             .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: [track]) }
     }
 }
 
 extension View {
     /// Asks first, then deletes imported songs and their files.
-    func deletion(of tracks: [Track], isPresented: Binding<Bool>) -> some View { modifier(Deletion(tracks: tracks, isPresented: isPresented)) }
+    func deletion(of tracks: [Track], isPresented: Binding<Bool>, done: @escaping () -> Void = {}) -> some View {
+        modifier(Deletion(tracks: tracks, isPresented: isPresented, done: done))
+    }
 }
 
 private struct Deletion: ViewModifier {
@@ -284,6 +287,7 @@ private struct Deletion: ViewModifier {
     @Environment(Soulseek.self) private var soulseek
     let tracks: [Track]
     @Binding var isPresented: Bool
+    let done: () -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -293,6 +297,7 @@ private struct Deletion: ViewModifier {
             Button("Delete", role: .destructive) {
                 player.drop(Set(tracks.filter { Track.isImported($0.id) }.map(\.id)))
                 Task { await soulseek.deleteFromPhone(tracks) }
+                done()
             }
         } message: { Text("This can't be undone. Songs on your server stay there.") }
     }

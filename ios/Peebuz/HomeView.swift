@@ -11,9 +11,16 @@ struct HomeView: View {
             Group {
                 if library.tracks.isEmpty { EmptyLibrary() } else { content }
             }
-            .navigationTitle("Home")
             .libraryDestinations()
-            .settingsButton()
+            .tabRoot("Home")
+        }
+    }
+
+    static func greeting(at date: Date, in calendar: Calendar = .current) -> String {
+        switch calendar.component(.hour, from: date) {
+        case 5..<12: "Good morning"
+        case 12..<17: "Good afternoon"
+        default: "Good evening"
         }
     }
 
@@ -21,7 +28,11 @@ struct HomeView: View {
         let recent = library.recentAlbums()
         return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                OfflineLine().padding(.horizontal)
+                VStack(alignment: .leading, spacing: 8) {
+                    TimelineView(.everyMinute) { Text(Self.greeting(at: $0.date)).font(.mono(.largeTitle, .bold)) }
+                    OfflineLine()
+                }
+                .padding(.horizontal)
                 Button { player.play(library.tracks, shuffled: true) } label: {
                     Label("Shuffle everything", systemImage: "shuffle").font(.mono(.headline, .bold))
                         .frame(maxWidth: .infinity).padding(.vertical, 13)
@@ -54,7 +65,7 @@ struct HomeView: View {
                     AlbumRow(albums: Array(library.newestAlbums.prefix(20)))
                 }
             }
-            .padding(.vertical)
+            .padding(.bottom)
         }
         .refreshable { await library.refresh(force: true) }
     }

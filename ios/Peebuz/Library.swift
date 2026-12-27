@@ -3,6 +3,15 @@ import Foundation
 import Network
 import Observation
 
+/// Something to tell you about, wherever you are in the app.
+struct Notice {
+    let title: String
+    var text = ""
+
+    init(title: String, text: String = "") { (self.title, self.text) = (title, text) }
+    init(_ title: String, _ error: Error) { self.init(title: title, text: error.localizedDescription) }
+}
+
 @MainActor @Observable
 final class Library {
     private(set) var server = Server.saved()
@@ -24,7 +33,7 @@ final class Library {
     private var plays = PlayCounts() {
         didSet { if plays != oldValue { try? JSONEncoder().encode(plays).write(to: Storage.plays, options: .atomic) } }
     }
-    var message: String?
+    var notice: Notice?
 
     let downloads = Downloads()
     let playlists = Playlists()
@@ -159,7 +168,7 @@ final class Library {
     private func syncPlaylists() async {
         guard let server else { return }
         try? await playlists.sync(with: server) { server == self.server }
-        if let problem = playlists.problem { (message, playlists.problem) = (problem, nil) }
+        if let problem = playlists.problem { (notice, playlists.problem) = (Notice(title: "Playlists", text: problem), nil) }
     }
 
     func played(_ track: Track, since start: Date) {
@@ -204,7 +213,7 @@ final class Library {
     private func saveHistory(_ new: [Played]) {
         history = new
         do { try JSONEncoder().encode(new).write(to: Storage.history, options: .atomic) }
-        catch { message = "Couldn't save the history: \(error.localizedDescription)" }
+        catch { notice = Notice("Couldn't save the history", error) }
     }
 
     private func forgetAccount() {
@@ -270,7 +279,7 @@ final class Library {
         } catch is CancellationError {
         } catch let error as Server.Failure {
             isOnline = false
-            message = error.localizedDescription
+            notice = Notice("Your server refused", error)
         } catch {
             // The server is off.
             isOnline = false
@@ -305,19 +314,37 @@ final class Library {
     func importFiles(_ urls: [URL]) async {
         do {
             let count = try await Task.detached { try Importer.copy(urls) }.value
-            message = count == 0 ? "No new audio files found." : "Imported \(count) \(count == 1 ? "file" : "files")."
-        } catch { message = "Import failed: \(error.localizedDescription)" }
+            notice = Notice(title: count == 0 ? "No new audio files found" : "Imported \(count) \(count == 1 ? "file" : "files")")
+        } catch { notice = Notice("Couldn't import", error) }
         await rescan()
     }
 
-    /// One at a time, so an older scan can't undo a newer one.
-    func rescan() async {
+    /// Also writes waiting edits into FLAC files. One at a time, so an older scan can't undo a newer one.
+    func rescan() async { await rescan(restoring: nil, isEditing: false) }
+
+    private func rescan(restoring path: String?, isEditing: Bool) async {
         let last = scanning
         let task = Task {
             await last?.value
             let old = known
-            let found = await Task.detached { await Importer.scan(known: old) }.value
-            guard found != old else { return }
+            var problem: Error?
+            if let path {
+                do { try await Task.detached { try FLACHead.restore(Storage.imports.appending(path: path), from: Storage.original(path)) }.value }
+                catch { problem = error }
+            }
+            var found = await Task.detached { await Importer.scan(known: old) }.value
+            let waiting = edits.filter { found[$0.key]?.track.format == "FLAC" }
+            if !waiting.isEmpty {
+                let read = found
+                let result = await Task.detached { Self.write(waiting, read) }.value
+                problem = problem ?? result.problem
+                found = await Task.detached { await Importer.scan(known: read) }.value
+                // The file has it now, unless you changed it again in the meantime.
+                for path in result.done where edits[path] == waiting[path] { edits[path] = nil }
+                if !result.done.isEmpty { saveEdits() }
+            }
+            if isEditing, let problem { notice = Notice("Couldn't change the file", problem) }
+            guard found != old || !waiting.isEmpty else { return }
             known = found
             merge()
             await Task.detached { try? JSONEncoder().encode(Importer.Index(files: found)).write(to: Storage.known, options: .atomic) }.value
@@ -326,19 +353,38 @@ final class Library {
         await task.value
     }
 
-    func isEdited(_ track: Track) -> Bool { track.importedPath.map { edits[$0] != nil } ?? false }
+    /// What can't be written stays an edit, which only Peebuz shows.
+    nonisolated private static func write(_ edits: [String: Edit], _ known: [String: Importer.Known]) -> (done: [String], problem: Error?) {
+        var done: [String] = []
+        var problem: Error?
+        for (path, edit) in edits {
+            guard let track = known[path]?.track else { continue }
+            do {
+                try FLACHead.write(edit, to: Storage.imports.appending(path: path), reading: track, backup: Storage.original(path))
+                done.append(path)
+            } catch { problem = error }
+        }
+        return (done, problem)
+    }
 
-    func edit(_ track: Track, _ edit: Edit?, cover: Data? = nil) {
+    func isEdited(_ track: Track) -> Bool {
+        track.importedPath.map { edits[$0] != nil || FileManager.default.fileExists(atPath: Storage.original($0).path(percentEncoded: false)) } ?? false
+    }
+
+    /// Without an edit, the song gets its first details back.
+    func edit(_ track: Track, _ edit: Edit?, cover: Data? = nil) async {
         guard let path = track.importedPath else { return }
         var edit = edit
         if let id = cover.flatMap(saveCover) { edit?.coverID = id }
+        let restores = edit == nil && FileManager.default.fileExists(atPath: Storage.original(path).path(percentEncoded: false))
         edits[path] = edit
         saveEdits()
         merge()
+        await rescan(restoring: restores ? path : nil, isEditing: true)
     }
 
     /// Changes what the imported songs of an album share.
-    func edit(_ album: Album, title: String, artist: String, cover: Data?) {
+    func edit(_ album: Album, title: String, artist: String, cover: Data?) async {
         let id = cover.flatMap(saveCover)
         for track in album.tracks {
             guard let path = track.importedPath else { continue }
@@ -351,6 +397,7 @@ final class Library {
         }
         saveEdits()
         merge()
+        await rescan(restoring: nil, isEditing: true)
     }
 
     private func saveCover(_ cover: Data) -> String? {
@@ -359,14 +406,14 @@ final class Library {
             try cover.write(to: Storage.artworkFile(id), options: .atomic)
             return id
         } catch {
-            message = "Couldn't save the cover: \(error.localizedDescription)"
+            notice = Notice("Couldn't save the cover", error)
             return nil
         }
     }
 
     private func saveEdits() {
         do { try JSONEncoder().encode(edits).write(to: Storage.edits, options: .atomic) }
-        catch { message = "Couldn't save the details: \(error.localizedDescription)" }
+        catch { notice = Notice("Couldn't save the details", error) }
     }
 
     /// Call `rescan` afterwards.
@@ -374,16 +421,11 @@ final class Library {
         if let path = importedPath(track) {
             do {
                 try FileManager.default.removeItem(at: Storage.imports.appending(path: path))
+                try? FileManager.default.removeItem(at: Storage.original(path))
                 if edits.removeValue(forKey: path) != nil { saveEdits() }
-            } catch { message = "Couldn't delete \(track.title): \(error.localizedDescription)" }
+            } catch { notice = Notice("Couldn't delete \(track.title)", error) }
         }
         downloads.remove([track])
-    }
-
-    func checkQuality(_ track: Track) async {
-        guard let file = localFile(track) else { return }
-        do { message = "\(track.title)\n\(try await Inspector.check(file).text)" }
-        catch { message = "iOS can't read this file well enough to check it." }
     }
 
     /// The song a stranger's file seems to be, if you have it.
@@ -438,7 +480,7 @@ final class Library {
         let ids = Set(fresh.map(\.id))
         remote = fresh + remote.filter { !ids.contains($0.id) && downloads.file($0) != nil }
         do { try JSONEncoder().encode(remote).write(to: Storage.library, options: .atomic) }
-        catch { message = "Couldn't save the library: \(error.localizedDescription)" }
+        catch { notice = Notice("Couldn't save the library", error) }
         merge()
     }
 

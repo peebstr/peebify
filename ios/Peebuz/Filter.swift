@@ -85,7 +85,7 @@ struct FilterView: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .presentationBackground { Style.sheet }
+        .presentationBackground(.black)
     }
 
     /// A menu picker always shows its value in the system font.

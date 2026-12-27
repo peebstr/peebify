@@ -10,7 +10,7 @@ final class Downloads: NSObject {
     private(set) var active: Set<String> = []
     /// From 0 to 1, by name. Missing until the server says how big the file is.
     private var progress: [String: Double] = [:]
-    var failure: String?
+    var failure: Notice?
     var isOnMobileData = false
     var mobileData = MobileData(rawValue: UserDefaults.standard.string(forKey: "mobileData") ?? "") ?? .ask {
         didSet {
@@ -115,7 +115,7 @@ final class Downloads: NSObject {
             do {
                 try FileManager.default.removeItem(at: file)
                 saved.remove(Self.name(track))
-            } catch { failure = error.localizedDescription }
+            } catch { failure = Notice("Couldn't remove the download", error) }
         }
     }
 
@@ -162,7 +162,7 @@ extension Downloads: URLSessionDownloadDelegate {
             problem = "The server didn't send the audio file."
         }
         MainActor.assumeIsolated {
-            if let problem { failure = problem } else {
+            if let problem { failure = Notice(title: "Couldn't download", text: problem) } else {
                 saved.insert(name)
                 findLyrics(name)
             }
@@ -176,7 +176,7 @@ extension Downloads: URLSessionDownloadDelegate {
                 progress[name] = nil
                 expected[name] = nil
             }
-            if let error, (error as? URLError)?.code != .cancelled { failure = "Download failed: \(error.localizedDescription)" }
+            if let error, (error as? URLError)?.code != .cancelled { failure = Notice("Couldn't download", error) }
         }
     }
 }

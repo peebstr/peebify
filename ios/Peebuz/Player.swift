@@ -36,6 +36,7 @@ final class Player {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var heard = (seconds: 0.0, last: 0.0, since: Date.now, isReported: false)
     @ObservationIgnored private var itemObserver: AnyCancellable?
+    @ObservationIgnored private weak var lastItem: AVPlayerItem?
     @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored private var recoveries = 0
     @ObservationIgnored private var stall: Task<Void, Never>?
@@ -60,6 +61,11 @@ final class Player {
             .sink { [weak self] note in
                 guard let self, note.object as? AVPlayerItem === av.currentItem else { return }
                 failed(note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
+            }.store(in: &observers)
+        center.publisher(for: AVPlayerItem.didPlayToEndTimeNotification).receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                guard let self, upcoming == nil, note.object as? AVPlayerItem === lastItem else { return }
+                ended()
             }.store(in: &observers)
         connectRemote()
     }
@@ -252,6 +258,7 @@ final class Player {
     }
 
     private func started(_ item: AVPlayerItem) {
+        lastItem = item
         heard = (0, target ?? 0, .now, false)
         itemObserver = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] status in
             guard let self, let item, item === av.currentItem else { return }
@@ -267,10 +274,10 @@ final class Player {
     }
 
     private func item(for track: Track) -> AVPlayerItem? {
-        if let file = library.localFile(track) {
-            return AVPlayerItem(asset: AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+        // Without precise timing, seeking in a FLAC can land most of a minute away from the time it shows.
+        (library.localFile(track) ?? library.server?.stream(track)).map {
+            AVPlayerItem(asset: AVURLAsset(url: $0, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
         }
-        return library.server.map { AVPlayerItem(url: $0.stream(track)) }
     }
 
     private func prepareNext() {
@@ -298,6 +305,16 @@ final class Player {
         seeks += 1
         target = nil
         started(upcoming.item)
+    }
+
+    /// The queue is over. An empty AVQueuePlayer says it's waiting, which looks like a stalled stream, so stop it.
+    private func ended() {
+        av.pause()
+        av.removeAllItems()
+        seeks += 1
+        // Play starts the last song again.
+        target = 0
+        publishState()
     }
 
     private func statusChanged() {

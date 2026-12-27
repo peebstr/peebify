@@ -7,9 +7,10 @@ struct Sheet<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            content.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+            // Song lists have none, and sheets opened from them would take that over.
+            content.listSectionSpacing(.default).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
-        .presentationBackground { Style.sheet }
+        .presentationBackground(.black)
     }
 }
 
@@ -24,12 +25,12 @@ struct SettingsView: View {
         Sheet {
             Form {
                 Section {
-                    NavigationLink { ServerView() } label: { row("Server", "server.rack", server) }
-                    NavigationLink { SoulseekSettings() } label: { row("Soulseek", "point.3.connected.trianglepath.dotted", account) }
+                    NavigationLink { ServerView().blackPage() } label: { row("Server", "server.rack", server) }
+                    NavigationLink { SoulseekSettings().blackPage() } label: { row("Soulseek", "point.3.connected.trianglepath.dotted", account) }
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    NavigationLink { StorageView() } label: { Label("Storage", systemImage: "internaldrive") }
+                    NavigationLink { StorageView().blackPage() } label: { Label("Storage", systemImage: "internaldrive") }
                     Button("Import files", systemImage: "square.and.arrow.down") { showsImporter = true }
                 }
                 .listRowBackground(Color.white.opacity(0.08))
@@ -78,8 +79,14 @@ struct SettingsView: View {
 }
 
 extension View {
-    /// In the same corner of every tab.
-    func settingsButton() -> some View { modifier(SettingsButton()) }
+    /// For pages opened inside a sheet, which iOS makes grey.
+    func blackPage() -> some View { containerBackground(.black, for: .navigation) }
+
+    /// What every tab has at the top: settings, and no title, since the tab bar says where you are.
+    /// The name still shows when you hold a back button, and VoiceOver reads it.
+    func tabRoot(_ name: String) -> some View {
+        navigationTitle(name).navigationBarTitleDisplayMode(.inline).toolbar(removing: .title).modifier(SettingsButton())
+    }
 }
 
 private struct SettingsButton: ViewModifier {
@@ -104,7 +111,7 @@ private struct MusicImporter: ViewModifier {
         content.fileImporter(isPresented: $isPresented, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls): Task { await library.importFiles(urls) }
-            case .failure(let error): library.message = error.localizedDescription
+            case .failure(let error): library.notice = Notice("Couldn't import", error)
             }
         }
     }

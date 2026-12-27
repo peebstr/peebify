@@ -13,8 +13,11 @@ enum MusicBrainz {
 
     private struct Reply: Decodable {
         struct Credit: Decodable { let name: String, joinphrase: String? }
-        struct Song: Decodable { let number: String? }
-        struct Medium: Decodable { let position: Int?, track: [Song]? }
+        struct Place: Decodable { let number: String? }
+        struct Medium: Decodable {
+            let position, count, offset: Int?, track: [Place]?
+            enum CodingKeys: String, CodingKey { case position, track, count = "track-count", offset = "track-offset" }
+        }
         struct Group: Decodable {
             let kind: String?, extras: [String]?
             enum CodingKeys: String, CodingKey { case kind = "primary-type", extras = "secondary-types" }
@@ -34,48 +37,143 @@ enum MusicBrainz {
         let recordings: [Recording]
     }
 
-    static func find(title: String, artist: String, duration: Double) async throws -> [Match] {
-        func quoted(_ text: String) -> String { "\"" + text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\"" }
-        var query = "recording:" + quoted(title)
-        if !artist.isEmpty, artist != "Unknown Artist" { query += " AND artist:" + quoted(artist) }
-        var parts = URLComponents(string: "https://musicbrainz.org/ws/2/recording")!
-        parts.queryItems = [.init(name: "query", value: query), .init(name: "fmt", value: "json"), .init(name: "limit", value: "50")]
-        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
-        let request = URLRequest(url: parts.url!, timeoutInterval: 15)
-        var (data, response) = try await URLSession.shared.data(for: request)
-        if (response as? HTTPURLResponse)?.statusCode == 503 {
-            try await Task.sleep(for: .seconds(2))
-            (data, response) = try await URLSession.shared.data(for: request)
+    private struct FullRelease: Decodable {
+        struct Medium: Decodable { let position: Int?, tracks: [Track]? }
+        struct Recording: Decodable { let id: String }
+        struct Track: Decodable {
+            let title: String
+            let position: Int?, length: Double?, credit: [Reply.Credit]?, recording: Recording
+            enum CodingKeys: String, CodingKey { case title, position, length, recording, credit = "artist-credit" }
         }
-        switch (response as? HTTPURLResponse)?.statusCode {
-        case 200: return try matches(data, duration: duration)
-        case 503: throw Busy()
-        default: throw URLError(.badServerResponse)
+        let id, title: String
+        let date: String?, credit: [Reply.Credit]?, media: [Medium]
+        enum CodingKeys: String, CodingKey { case id, title, date, media, credit = "artist-credit" }
+    }
+
+    /// What is known about a song before looking it up.
+    struct Song {
+        var title, artist, album: String
+        var disc = 1, number = 0, trackCount = 0
+        var duration: Double = 0
+        /// The ids Picard writes into files.
+        var recording: String?, release: String?
+
+        init(title: String, artist: String, album: String, disc: Int, number: Int, duration: Double, tags: [String: String] = [:]) {
+            self.title = title
+            self.artist = artist == "Unknown Artist" ? "" : artist
+            self.album = album == "Imported" ? "" : album
+            (self.disc, self.number, self.duration) = (disc, number, duration)
+            let total = tags["TRACKTOTAL"] ?? tags["TOTALTRACKS"] ?? tags["TRACKNUMBER"].flatMap { $0.split(separator: "/").dropFirst().first.map(String.init) }
+            trackCount = total.flatMap { Int($0) } ?? 0
+            func id(_ tag: String) -> String? { tags[tag].flatMap { UUID(uuidString: $0)?.uuidString.lowercased() } }
+            (recording, release) = (id("MUSICBRAINZ_TRACKID"), id("MUSICBRAINZ_ALBUMID"))
         }
     }
 
-    /// The same length first, then official albums, then the oldest.
-    static func matches(_ data: Data, duration: Double) throws -> [Match] {
-        func name(_ credit: [Reply.Credit]?) -> String { (credit ?? []).map { $0.name + ($0.joinphrase ?? "") }.joined() }
-        var found: [(match: Match, order: (Int, Int, String))] = []
-        for song in try JSONDecoder().decode(Reply.self, from: data).recordings {
-            let length = (song.length ?? 0) / 1000
-            for release in song.releases ?? [] {
+    /// The release the file's ids name. Quicker than a search, and MusicBrainz refuses it less often.
+    static func exact(_ song: Song) async throws -> Match? {
+        guard let release = song.release,
+              let data = try await get("release/\(release)", [.init(name: "inc", value: "recordings+artist-credits")]) else { return nil }
+        return try match(inRelease: data, for: song)
+    }
+
+    /// Nil if the file was moved to another album since it got its ids.
+    static func match(inRelease data: Data, for song: Song) throws -> Match? {
+        let release = try JSONDecoder().decode(FullRelease.self, from: data)
+        guard song.album.isEmpty || similarity(release.title, song.album) > 0.5 else { return nil }
+        let places = release.media.flatMap { medium in (medium.tracks ?? []).map { (disc: medium.position ?? 1, track: $0) } }
+        // Recordings get merged on MusicBrainz, so an id can be out of date.
+        guard let place = places.first(where: { $0.track.recording.id == song.recording })
+            ?? places.first(where: { $0.disc == song.disc && $0.track.position == song.number && similarity($0.track.title, song.title) > 0.5 }) else { return nil }
+        return Match(
+            title: place.track.title, artist: name(place.track.credit), album: release.title, albumArtist: name(release.credit),
+            release: release.id, year: String((release.date ?? "").prefix(4)), disc: place.disc, number: place.track.position ?? 0,
+            duration: (place.track.length ?? 0) / 1000
+        )
+    }
+
+    static func find(_ song: Song) async throws -> [Match] {
+        try await get("recording", [.init(name: "query", value: query(song)), .init(name: "limit", value: "50")]).map { try matches($0, for: song) } ?? []
+    }
+
+    /// Every part is optional, so one wrong tag doesn't hide the song.
+    static func query(_ song: Song) -> String {
+        func escaped(_ text: String) -> String { text.replacing(/[+\-&|!(){}\[\]^"~*?:\\\/]/) { "\\" + $0.output } }
+        return [
+            ("recording", song.title), ("artist", song.artist), ("release", song.album),
+            ("tnum", song.number > 0 ? "\(song.number)" : ""), ("tracks", song.trackCount > 0 ? "\(song.trackCount)" : ""),
+            // MusicBrainz counts lengths in steps of 2 seconds here.
+            ("qdur", song.duration > 0 ? "\(Int(song.duration / 2))" : ""),
+        ].filter { !$0.1.isEmpty }.map { "\($0):(\(escaped($1)))" }.joined(separator: " ")
+    }
+
+    /// Nil if there is no such thing.
+    private static func get(_ path: String, _ items: [URLQueryItem]) async throws -> Data? {
+        var parts = URLComponents(string: "https://musicbrainz.org/ws/2/" + path)!
+        parts.queryItems = items + [.init(name: "fmt", value: "json")]
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
+        let request = URLRequest(url: parts.url!, timeoutInterval: 15)
+        // Most searches are refused when all its users together ask too much. It allows one try a second.
+        for _ in 0..<15 {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            switch (response as? HTTPURLResponse)?.statusCode {
+            case 200: return data
+            case 404: return nil
+            case 429, 502, 503, 504: try await Task.sleep(for: .seconds(1))
+            default: throw URLError(.badServerResponse)
+            }
+        }
+        throw Busy()
+    }
+
+    private static func name(_ credit: [Reply.Credit]?) -> String { (credit ?? []).map { $0.name + ($0.joinphrase ?? "") }.joined() }
+
+    /// The best fit first. Equal ones go by date, the oldest first.
+    static func matches(_ data: Data, for song: Song) throws -> [Match] {
+        var found: [(match: Match, score: Double)] = []
+        for recording in try JSONDecoder().decode(Reply.self, from: data).recordings {
+            let length = (recording.length ?? 0) / 1000
+            for release in recording.releases ?? [] {
                 let medium = release.media?.first
                 let match = Match(
-                    title: song.title, artist: name(song.credit), album: release.title,
-                    albumArtist: release.credit.map(name) ?? name(song.credit), release: release.id, year: String((release.date ?? "").prefix(4)),
-                    disc: medium?.position ?? 1, number: medium?.track?.first?.number.flatMap { Int($0) } ?? 0, duration: length
+                    title: recording.title, artist: name(recording.credit), album: release.title,
+                    albumArtist: release.credit.map(name) ?? name(recording.credit), release: release.id, year: String((release.date ?? "").prefix(4)),
+                    disc: medium?.position ?? 1,
+                    // Vinyl has numbers like "A1".
+                    number: medium?.track?.first?.number.flatMap { Int($0) } ?? medium?.offset.map { $0 + 1 } ?? 0, duration: length
                 )
-                let isRightLength = duration > 0 && length > 0 && abs(length - duration) <= 3
                 let isAlbum = release.status == "Official" && release.group?.kind == "Album" && (release.group?.extras ?? []).isEmpty
-                found.append((match, (isRightLength ? 0 : 1, isAlbum ? 0 : 1, match.year.isEmpty ? "9999" : match.year)))
+                let sameTitle = similarity(song.title, match.title)
+                // MusicBrainz also sends songs that only share a word.
+                guard sameTitle > 0.4 else { continue }
+                // Close to Picard's weights. What the song doesn't say counts for nothing.
+                var parts = [(sameTitle, 13.0), (isAlbum ? 1 : 0, 3)]
+                if !song.artist.isEmpty { parts.append((similarity(song.artist, match.artist), 6)) }
+                if !song.album.isEmpty { parts.append((similarity(song.album, match.album), 10)) }
+                if song.number > 0 { parts.append((song.number == match.number ? 1 : 0, 3)) }
+                if song.trackCount > 0 { parts.append((song.trackCount == medium?.count ? 1 : 0, 3)) }
+                if song.duration > 0 { parts.append((length > 0 ? max(0, 1 - abs(length - song.duration) / 30) : 0.5, 10)) }
+                found.append((match, parts.reduce(0) { $0 + $1.0 * $1.1 } / parts.reduce(0) { $0 + $1.1 }))
             }
         }
         // Dozens of pressings of one album look the same here.
         var seen: Set<String> = []
-        return found.sorted { $0.order < $1.order }.map(\.match)
+        func year(_ match: Match) -> String { match.year.isEmpty ? "9999" : match.year }
+        return found.filter { $0.score >= 0.5 }
+            .sorted { $0.score != $1.score ? $0.score > $1.score : year($0.match) < year($1.match) }.map(\.match)
             .filter { seen.insert([$0.title, $0.artist, $0.album, "\($0.disc)", "\($0.number)"].joined(separator: "\u{1F}").lowercased()).inserted }
+    }
+
+    /// From 0 to 1, by the pairs of letters two names share, so a typo costs little.
+    static func similarity(_ a: String, _ b: String) -> Double {
+        func plain(_ text: String) -> [Character] {
+            text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }
+        }
+        let (a, b) = (plain(a), plain(b))
+        guard a != b else { return 1 }
+        func pairs(_ text: [Character]) -> Set<String> { Set(zip(text, text.dropFirst()).map { String([$0, $1]) }) }
+        let (left, right) = (pairs(a), pairs(b))
+        return left.isEmpty || right.isEmpty ? 0 : 2 * Double(left.intersection(right).count) / Double(left.count + right.count)
     }
 
     static func cover(_ release: String) async -> Data? {

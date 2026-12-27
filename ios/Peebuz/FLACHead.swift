@@ -133,7 +133,7 @@ extension FLACHead {
         // Every FLAC frame starts like this. Anything else means the tags were misread.
         guard sound.count > 1, sound[sound.startIndex] == 0xFF, sound[sound.startIndex + 1] & 0xFC == 0xF8 else { throw Failure.unreadable }
         let manager = FileManager.default
-        let copy = manager.temporaryDirectory.appending(path: UUID().uuidString + ".flac")
+        let copy = Storage.temporary("flac")
         defer { try? manager.removeItem(at: copy) }
         try head.write(to: copy)
         let handle = try FileHandle(forWritingTo: copy)

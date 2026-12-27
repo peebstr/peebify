@@ -86,12 +86,17 @@ struct Server: Codable, Equatable {
 
     func playlist(_ id: String) async throws -> Reply.Playlist { try await one(call("getPlaylist", ["id": id])) }
 
-    func createPlaylist(_ name: String, songs: [String]) async throws -> Reply.Playlist {
-        try await one(call("createPlaylist", form: [("name", name)] + songs.map { ("songId", $0) }))
+    func createPlaylist(_ name: String, comment: String?, songs: [String]) async throws -> Reply.Playlist {
+        let new = try await one(call("createPlaylist", form: [("name", name)] + songs.map { ("songId", $0) }))
+        guard let comment, !comment.isEmpty else { return new }
+        _ = try await call("updatePlaylist", form: [("playlistId", new.id), ("comment", comment)])
+        return try await playlist(new.id)
     }
 
-    func replacePlaylist(_ id: String, name: String, songs: [String]) async throws -> Reply.Playlist {
+    /// Without a comment, the server keeps its own.
+    func replacePlaylist(_ id: String, name: String, comment: String?, songs: [String]) async throws -> Reply.Playlist {
         var change = [("playlistId", id), ("name", name)]
+        if let comment { change.append(("comment", comment)) }
         if songs.isEmpty {
             // Navidrome ignores an empty list, so the songs are taken out by position.
             change += try await playlist(id).songs.indices.map { ("songIndexToRemove", "\($0)") }
@@ -103,6 +108,42 @@ struct Server: Codable, Equatable {
     }
 
     func deletePlaylist(_ id: String) async throws { _ = try await call("deletePlaylist", ["id": id], timeout: 10) }
+
+    /// Subsonic has no way to change a cover, so this logs in to Navidrome's own API.
+    func webToken() async throws -> String {
+        struct Login: Decodable { let token: String }
+        var request = URLRequest(url: url.appending(path: "auth/login"), timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["username": user, "password": password])
+        guard let login = try? JSONDecoder().decode(Login.self, from: try await web(request)) else { throw Failure.rejected("It has no Navidrome web login.") }
+        return login.token
+    }
+
+    /// Nil goes back to the cover the server makes itself.
+    func setCover(_ playlist: String, _ picture: Data?, token: String) async throws {
+        var request = URLRequest(url: url.appending(path: "api/playlist/\(playlist)/image"), timeoutInterval: 60)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "X-ND-Authorization")
+        request.httpMethod = picture == nil ? "DELETE" : "POST"
+        if let picture {
+            let border = UUID().uuidString
+            request.setValue("multipart/form-data; boundary=\(border)", forHTTPHeaderField: "Content-Type")
+            let head = "--\(border)\r\nContent-Disposition: form-data; name=\"image\"; filename=\"cover.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
+            request.httpBody = Data(head.utf8) + picture + Data("\r\n--\(border)--\r\n".utf8)
+        }
+        _ = try await web(request)
+    }
+
+    private func web(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // What a proxy says while the server is off.
+        if [502, 503, 504].contains(status) { throw URLError(.cannotConnectToHost) }
+        guard status == 200 else {
+            throw Failure.rejected(status == 403 ? "It doesn't allow cover uploads." : "It answered with error \(status).")
+        }
+        return data
+    }
 
     private func one(_ body: Reply.Body) throws -> Reply.Playlist {
         guard let playlist = body.playlist else { throw Failure.unexpected }
@@ -160,7 +201,7 @@ struct Server: Codable, Equatable {
         struct Playlist: Decodable {
             struct Entry: Decodable { let id: String }
             let id, name: String
-            let owner, changed: String?
+            let owner, changed, comment, coverArt: String?
             let readonly: Bool?
             let entry: [Entry]?
             var songs: [String] { (entry ?? []).map(\.id) }

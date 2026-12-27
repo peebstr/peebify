@@ -274,10 +274,12 @@ final class Player {
     }
 
     private func item(for track: Track) -> AVPlayerItem? {
-        // Without precise timing, seeking in a FLAC can land most of a minute away from the time it shows.
-        (library.localFile(track) ?? library.server?.stream(track)).map {
-            AVPlayerItem(asset: AVURLAsset(url: $0, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+        if let file = library.localFile(track) {
+            return AVPlayerItem(asset: AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
         }
+        // Precise timing reads the whole song before it plays. On a slow stream, iOS gives up after 9 seconds and kills the playback service.
+        // shortcut: seeking in some streamed FLACs lands off the time it shows, fix when songs are kept on the phone while they stream.
+        return library.server.map { AVPlayerItem(url: $0.stream(track)) }
     }
 
     private func prepareNext() {

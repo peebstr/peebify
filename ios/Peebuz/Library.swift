@@ -164,6 +164,16 @@ final class Library {
         if isOnline { Task { await syncPlaylists() } }
     }
 
+    /// Nil goes back to the automatic cover.
+    func setCover(_ playlist: UUID, _ picture: Data?) {
+        if let picture {
+            guard let id = saveCover(picture) else { return }
+            changePlaylists { $0.changeCover(playlist, .chosen(id)) }
+        } else {
+            changePlaylists { $0.changeCover(playlist, .removed) }
+        }
+    }
+
     /// Whatever fails is sent the next time.
     private func syncPlaylists() async {
         guard let server else { return }

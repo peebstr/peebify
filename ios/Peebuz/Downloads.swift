@@ -47,6 +47,34 @@ final class Downloads: NSObject {
         return saved.contains(name) ? Storage.downloads.appending(path: name) : nil
     }
 
+    private struct NotAudio: LocalizedError { let errorDescription: String? = "The server didn't send the audio file." }
+
+    /// Subsonic sends errors as JSON or XML with status 200.
+    nonisolated private static func isAudio(_ response: URLResponse?) -> Bool {
+        let type = response?.mimeType ?? ""
+        return (response as? HTTPURLResponse)?.statusCode == 200
+            && (type.hasPrefix("audio/") || ["application/ogg", "application/octet-stream"].contains(type))
+    }
+
+    /// A song's file outside the library. Whoever asks deletes it.
+    @concurrent nonisolated static func temporaryFile(_ track: Track, from server: Server, onMobileData: Bool) async throws -> URL {
+        var request = URLRequest(url: server.stream(track))
+        request.allowsCellularAccess = onMobileData
+        request.allowsExpensiveNetworkAccess = onMobileData
+        let location: URL, response: URLResponse
+        do { (location, response) = try await URLSession.shared.download(for: request) } catch {
+            // URLSession keeps the part it has, to resume later. Nothing else here downloads this way.
+            Storage.clearTemporary(["CFNetworkDownload_"])
+            throw error
+        }
+        defer { try? FileManager.default.removeItem(at: location) }
+        guard isAudio(response) else { throw NotAudio() }
+        // Reading it depends on the file extension.
+        let file = Storage.temporary(track.format.lowercased())
+        try FileManager.default.moveItem(at: location, to: file)
+        return file
+    }
+
     func isActive(_ track: Track) -> Bool { active.contains(Self.name(track)) }
 
     /// How much of these songs is downloaded, from 0 to 1.
@@ -147,11 +175,8 @@ extension Downloads: URLSessionDownloadDelegate {
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let name = downloadTask.taskDescription else { return }
         let response = downloadTask.response as? HTTPURLResponse
-        let type = response?.mimeType ?? ""
-        // Subsonic sends errors as JSON or XML with status 200.
-        let isAudio = type.hasPrefix("audio/") || ["application/ogg", "application/octet-stream"].contains(type)
         var problem: String?
-        if response?.statusCode == 200, isAudio {
+        if Self.isAudio(response) {
             // The temporary file is deleted when this method returns.
             let target = Storage.downloads.appending(path: name)
             do {
@@ -159,7 +184,7 @@ extension Downloads: URLSessionDownloadDelegate {
                 try FileManager.default.moveItem(at: location, to: target)
             } catch { problem = error.localizedDescription }
         } else {
-            problem = "The server didn't send the audio file."
+            problem = NotAudio().localizedDescription
         }
         MainActor.assumeIsolated {
             if let problem { failure = Notice(title: "Couldn't download", text: problem) } else {

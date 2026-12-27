@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Runs the unit tests with two throwaway Navidrome servers, one of which refuses cover uploads.
+# Usage: ios/test.sh <simulator name> [more xcodebuild options]
+set -euo pipefail
+cd "$(dirname "$0")"
+device=${1:?Which simulator?}; shift
+version=0.66.0
+case $(uname -m) in
+  arm64) arch=arm64 sum=9b33af9570ada5767eb4f020f6bb1fec7bbda3c0c4970cc568463de0b558b304 ;;
+  *) echo "Add the checksum for $(uname -m) first." >&2; exit 1 ;;
+esac
+
+work=$(mktemp -d)
+servers=()
+trap 'kill "${servers[@]}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$work"' EXIT
+
+curl -sSfL -o "$work/navidrome.tar.gz" \
+  "https://github.com/navidrome/navidrome/releases/download/v$version/navidrome_${version}_darwin_$arch.tar.gz"
+echo "$sum  $work/navidrome.tar.gz" | shasum -a 256 -c - >/dev/null
+mkdir "$work/music" "$work/bin"
+tar -xzf "$work/navidrome.tar.gz" -C "$work/bin"
+cp /System/Library/Sounds/*.aiff "$work/music"
+
+start() { # port, whether covers can be uploaded
+  local url="http://127.0.0.1:$1" token
+  if curl -s -o /dev/null "$url"; then echo "Port $1 is taken." >&2; exit 1; fi
+  ND_MUSICFOLDER="$work/music" ND_DATAFOLDER="$work/data$1" ND_ADDRESS=127.0.0.1 ND_PORT=$1 ND_ENABLEARTWORKUPLOAD=$2 \
+    ND_AUTHREQUESTLIMIT=0 ND_ENABLEINSIGHTSCOLLECTOR=false ND_ENABLEEXTERNALSERVICES=false \
+    "$work/bin/navidrome" >"$work/$1.log" 2>&1 &
+  servers+=($!)
+  curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused "$url/ping"
+  # The user in the tests is no admin, because admins may change everything.
+  token=$(curl -sSf "$url/auth/createAdmin" -d '{"username":"owner","password":"p"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+  curl -sSf -o /dev/null "$url/api/user" -H "X-ND-Authorization: Bearer $token" -H 'Content-Type: application/json' \
+    -d '{"userName":"me","name":"me","password":"p","isAdmin":false}'
+  for _ in {1..30}; do
+    if curl -s "$url/rest/search3.view?u=me&p=p&v=1.16.1&c=test&f=json&query=&songCount=10" | grep -q '"song"'; then return; fi
+    sleep 1
+  done
+  echo "Navidrome found no songs." >&2; tail "$work/$1.log" >&2; exit 1
+}
+start 48541 true
+start 48542 false
+
+TEST_RUNNER_NAVIDROME=http://127.0.0.1:48541 TEST_RUNNER_NAVIDROME_WITHOUT_COVERS=http://127.0.0.1:48542 \
+  xcodebuild test -project Peebuz.xcodeproj -scheme Peebuz -destination "platform=iOS Simulator,name=$device" "$@"

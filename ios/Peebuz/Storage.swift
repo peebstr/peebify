@@ -23,6 +23,17 @@ enum Storage {
         return URL.applicationSupportDirectory.appending(path: "Originals/" + name)
     }
 
+    /// For a file that's deleted right after use.
+    static func temporary(_ type: String) -> URL { FileManager.default.temporaryDirectory.appending(path: "Peebuz-\(UUID().uuidString).\(type)") }
+
+    /// What's left if iOS closed the app in the middle of something. URLSession names its unfinished files itself.
+    static func clearTemporary(_ names: [String] = ["Peebuz-", "CFNetworkDownload_"]) {
+        for file in (try? FileManager.default.contentsOfDirectory(at: FileManager.default.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        where names.contains(where: file.lastPathComponent.hasPrefix) {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
     private static func folder(_ name: String) -> URL {
         var url = URL.applicationSupportDirectory.appending(path: name, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -64,6 +75,22 @@ extension Storage {
     static func clearIncoming() {
         for file in (try? FileManager.default.contentsOfDirectory(at: incoming, includingPropertiesForKeys: nil)) ?? [] {
             try? FileManager.default.removeItem(at: file)
+        }
+    }
+}
+
+extension UIImage {
+    /// The middle of a photo as a square JPEG, small enough for any server.
+    @concurrent nonisolated static func cover(from photo: Data) async -> Data? {
+        guard let image = UIImage(data: photo) else { return nil }
+        let side = min(image.size.width, image.size.height), scale = min(1000, side) / side
+        let format = UIGraphicsImageRendererFormat()
+        (format.scale, format.opaque) = (1, true)
+        return UIGraphicsImageRenderer(size: CGSize(width: side * scale, height: side * scale), format: format).jpegData(withCompressionQuality: 0.9) { _ in
+            image.draw(in: CGRect(
+                x: (side - image.size.width) / 2 * scale, y: (side - image.size.height) / 2 * scale,
+                width: image.size.width * scale, height: image.size.height * scale
+            ))
         }
     }
 }

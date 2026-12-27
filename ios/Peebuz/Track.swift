@@ -181,9 +181,7 @@ struct Album: Identifiable, Hashable {
 
     /// "2020 · 14 songs · 56 min"
     var details: String {
-        let minutes = Duration.seconds(max(60, tracks.reduce(0) { $0 + $1.duration }))
-            .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
-        return [year.map(String.init), "\(tracks.count) \(tracks.count == 1 ? "song" : "songs")", minutes].compactMap { $0 }.joined(separator: " · ")
+        [year.map(String.init), tracks.details].compactMap { $0 }.joined(separator: " · ")
     }
 
     var discs: [Range<Int>] {
@@ -198,5 +196,12 @@ struct Album: Identifiable, Hashable {
             return Album(id: id, title: sorted[0].album, artist: sorted[0].albumArtist, tracks: sorted)
         }
         .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+}
+
+extension [Track] {
+    var details: String {
+        let minutes = Duration.seconds(Swift.max(60, reduce(0) { $0 + $1.duration })).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        return "\(count) \(count == 1 ? "song" : "songs") · \(minutes)"
     }
 }

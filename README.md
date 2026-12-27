@@ -10,7 +10,7 @@ Files are streamed as they are and never transcoded. If the connection drops, Pe
 
 Favorites sync with Navidrome. Songs you play for half their length, or four minutes, are added to your play counts there and to the history next to the queue. Anything you play or favorite while the server is off is sent later.
 
-Playlists sync with Navidrome too, and you can change them while the server is off. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them. If the same playlist was changed in both places, you get both versions.
+Playlists sync with Navidrome too, and you can change them while the server is off. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them. If the same playlist was changed in both places, you get both versions. Playlists can have a description and a cover from your photos, which sync as well. Covers need Navidrome 0.61 or newer.
 
 Home has what you played and added last, your favorites, and three mixes that fill themselves: most played, forgotten and never played. They use Navidrome's play counts, so plays from other apps count too. Filters narrow the library by quality, genre, date added, and whether a song is on the phone.
 
@@ -20,7 +20,7 @@ Tap the cover to see lyrics. They come from the file's tags, then your server, t
 
 An artist's page lists their albums by year and the songs they appear on. The photo and biography come from [TheAudioDB](https://www.theaudiodb.com), which gets the artist's name when you open the page. It finds artists by name only, so it doesn't know everyone and can mix up two with the same name. You can turn this off in Settings too.
 
-You can correct an imported song's title, artist, album or cover, by hand or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title and artist there. You can correct a whole album at once too. In FLAC files the corrections are written to the tags. The sound stays the same, and you can go back to the original details. For other formats they stay in Peebuz, and the file isn't changed. Song info, in the menu when you hold a song, has this, the file's format and size, a quality check, and buttons to share or delete the file. Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other.
+You can correct an imported song's title, artist, album or cover, by hand or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title, artist, album, track number and length there. FLAC files tagged with Picard are looked up by the MusicBrainz ids in them. You can correct a whole album at once too. In FLAC files the corrections are written to the tags. The sound stays the same, and you can go back to the original details. For other formats they stay in Peebuz, and the file isn't changed. Song info, in the menu when you hold a song, has this, the file's format and size, a quality check, and buttons to share or delete the file. Checking a song that's only on the server downloads it, then deletes the copy. Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other.
 
 Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
 
@@ -73,8 +73,10 @@ You can also run the workflow by hand and type a version. It has to be 0.x.x and
 ## Test
 
 ```sh
-xcodebuild test -project ios/Peebuz.xcodeproj -scheme Peebuz -destination 'platform=iOS Simulator,name=<device>'
+ios/test.sh <simulator name> -only-testing:PeebuzTests
 ```
+
+The script downloads Navidrome, runs two temporary servers on this Mac for the playlist tests, and deletes them afterwards. It needs a Mac with Apple silicon. If you run the tests in Xcode, the playlist sync tests are skipped.
 
 The UI tests need a real server. They are skipped unless you set `TEST_RUNNER_PEEBUZ_SERVER`, `TEST_RUNNER_PEEBUZ_USER` and `TEST_RUNNER_PEEBUZ_PASSWORD`.
 

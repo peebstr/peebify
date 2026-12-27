@@ -11,6 +11,7 @@ struct PeebuzApp: App {
 
     init() {
         Style.apply()
+        Storage.clearTemporary()
         let library = Library()
         _library = State(initialValue: library)
         let player = Player(library: library)

@@ -12,6 +12,9 @@ struct EditView: View {
     @State private var cover: Data?
     @State private var matches: [MusicBrainz.Match]?
     @State private var isBusy = false
+    @State private var search: Task<Void, Never>?
+    /// The file's ids gave an answer, so the button now looks for others.
+    @State private var isExact = false
     @FocusState private var isTyping: Bool
     @State private var problem: String?
 
@@ -47,7 +50,7 @@ struct EditView: View {
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Button(isBusy ? "Looking…" : "Find on MusicBrainz") { Task { await find() } }
+                    Button(isBusy ? "Looking…" : isExact ? "Look for other matches" : "Find on MusicBrainz") { search = Task { await find() } }
                         .disabled(isBusy || edit.title.isEmpty).tint(.blue)
                     if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
                     if let matches, matches.isEmpty { Text("No matches. Correct the title or artist and try again.").font(.mono(.footnote)).foregroundStyle(.secondary) }
@@ -62,7 +65,7 @@ struct EditView: View {
                         }
                     }
                 } footer: {
-                    Text("Sends the title and artist to MusicBrainz. " + (track.format == "FLAC"
+                    Text("Sends these details, the length and any MusicBrainz ids in the file to MusicBrainz. It's often busy, so this can take up to a minute. " + (track.format == "FLAC"
                         ? "Changes are saved in the file, and you can undo them here." : "Changes stay in Peebuz, and the file keeps its own tags."))
                 }
                 .listRowBackground(Color.white.opacity(0.08))
@@ -79,6 +82,7 @@ struct EditView: View {
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
             .listSectionSpacing(.default)
+            .onDisappear { search?.cancel() }
             .navigationTitle("Edit details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -98,8 +102,15 @@ struct EditView: View {
         isBusy = true
         defer { isBusy = false }
         problem = nil
-        do { matches = try await MusicBrainz.find(title: edit.title, artist: edit.artist, duration: track.duration) }
-        catch { problem = error.localizedDescription }
+        let song = MusicBrainz.Song(
+            title: edit.title, artist: edit.artist, album: edit.album, disc: Int(disc) ?? 1, number: Int(number) ?? 0, duration: track.duration,
+            tags: library.importedFile(track).flatMap(FLACFile.init(url:))?.tags ?? [:]
+        )
+        do {
+            let exact = isExact ? nil : try await MusicBrainz.exact(song)
+            matches = if let exact { [exact] } else { try await MusicBrainz.find(song) }
+            isExact = exact != nil
+        } catch { if !Task.isCancelled { problem = error.localizedDescription } }
     }
 
     private func use(_ match: MusicBrainz.Match) async {
@@ -137,6 +148,9 @@ struct AlbumEditView: View {
     @State private var cover: Data?
     @State private var matches: [MusicBrainz.Match]?
     @State private var isBusy = false
+    @State private var search: Task<Void, Never>?
+    /// The file's ids gave an answer, so the button now looks for others.
+    @State private var isExact = false
     @State private var problem: String?
     let album: Album
 
@@ -164,7 +178,7 @@ struct AlbumEditView: View {
                 } footer: { Text(scope) }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Button(isBusy ? "Looking…" : "Find on MusicBrainz") { Task { await find() } }.disabled(isBusy).tint(.blue)
+                    Button(isBusy ? "Looking…" : isExact ? "Look for other matches" : "Find on MusicBrainz") { search = Task { await find() } }.disabled(isBusy).tint(.blue)
                     if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
                     if let matches, matches.isEmpty { Text("No matches.").font(.mono(.footnote)).foregroundStyle(.secondary) }
                     ForEach((matches ?? []).prefix(15)) { match in
@@ -177,11 +191,12 @@ struct AlbumEditView: View {
                             .lineLimit(2)
                         }
                     }
-                } footer: { Text("Sends the title and artist of the first song to MusicBrainz.") }
+                } footer: { Text("Sends the details of the first song to MusicBrainz. It's often busy, so this can take up to a minute.") }
                 .listRowBackground(Color.white.opacity(0.08))
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
+            .onDisappear { search?.cancel() }
             .navigationTitle("Edit album")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -211,15 +226,19 @@ struct AlbumEditView: View {
         isBusy = true
         defer { isBusy = false }
         problem = nil
-        let song = album.tracks[0]
+        let first = album.tracks.first { $0.importedPath != nil } ?? album.tracks[0]
+        let song = MusicBrainz.Song(
+            title: first.title, artist: first.artist, album: title, disc: first.disc, number: first.number, duration: first.duration,
+            tags: library.importedFile(first).flatMap(FLACFile.init(url:))?.tags ?? [:]
+        )
         do {
-            var seen: Set<String> = []
-            var found: [MusicBrainz.Match] = []
-            for match in try await MusicBrainz.find(title: song.title, artist: song.artist, duration: song.duration) where seen.insert(match.release).inserted {
-                found.append(match)
+            let exact = isExact ? nil : try await MusicBrainz.exact(song)
+            if let exact { matches = [exact] } else {
+                var seen: Set<String> = []
+                matches = try await MusicBrainz.find(song).filter { seen.insert($0.release).inserted }
             }
-            matches = found
-        } catch { problem = error.localizedDescription }
+            isExact = exact != nil
+        } catch { if !Task.isCancelled { problem = error.localizedDescription } }
     }
 
     private func use(_ match: MusicBrainz.Match) async {

@@ -511,10 +511,34 @@ final class PeebuzTests: XCTestCase {
             {"id": "again", "title": "Album", "status": "Official", "date": "2009", "release-group": {"primary-type": "Album"},
              "media": [{"position": 2, "track": [{"number": "7"}]}]}]}]}
         """
-        let matches = try MusicBrainz.matches(Data(json.utf8), duration: 200)
+        let matches = try MusicBrainz.matches(Data(json.utf8), for: .init(title: "Song", artist: "A", album: "Imported", disc: 1, number: 0, duration: 200))
         XCTAssertEqual(matches.map(\.release), ["album", "hits", "live"])
         XCTAssertEqual(matches[0].artist, "A feat. B")
         XCTAssertEqual([matches[0].disc, matches[0].number], [2, 7])
+        let onHits = try MusicBrainz.matches(Data(json.utf8), for: .init(title: "Song", artist: "A", album: "Hits", disc: 1, number: 0, duration: 200))
+        XCTAssertEqual(onHits.first?.release, "hits", "the album it came from wins")
+        XCTAssertEqual(try MusicBrainz.matches(Data(json.utf8), for: .init(title: "Zebra", artist: "Q", album: "", disc: 1, number: 0, duration: 0)), [])
+    }
+
+    func testLooksUpByTagsAndIDs() throws {
+        let (recording, release) = (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
+        var song = MusicBrainz.Song(title: "What? (a+b)", artist: "Unknown Artist", album: "Album", disc: 1, number: 3, duration: 201,
+                                    tags: ["TRACKNUMBER": "3/12", "MUSICBRAINZ_TRACKID": recording, "MUSICBRAINZ_ALBUMID": release])
+        XCTAssertEqual(MusicBrainz.query(song), #"recording:(What\? \(a\+b\)) release:(Album) tnum:(3) tracks:(12) qdur:(100)"#)
+        XCTAssertNil(MusicBrainz.Song(title: "", artist: "", album: "", disc: 1, number: 0, duration: 0, tags: ["MUSICBRAINZ_ALBUMID": "x/../y"]).release)
+        let json = """
+        {"id": "\(release)", "title": "Album", "date": "2005-01-02", "artist-credit": [{"name": "A"}], "media": [
+          {"position": 1, "tracks": [{"title": "Other", "position": 3, "recording": {"id": "o"}}]},
+          {"position": 2, "tracks": [{"title": "What?", "position": 1, "length": 200000, "artist-credit": [{"name": "A"}], "recording": {"id": "\(recording)"}}]}]}
+        """
+        let match = try XCTUnwrap(MusicBrainz.match(inRelease: Data(json.utf8), for: song))
+        XCTAssertEqual([match.disc, match.number], [2, 1])
+        song.recording = "merged"
+        XCTAssertNil(try MusicBrainz.match(inRelease: Data(json.utf8), for: song), "another song in its place")
+        (song.disc, song.number) = (2, 1)
+        XCTAssertEqual(try MusicBrainz.match(inRelease: Data(json.utf8), for: song)?.title, "What?")
+        song.album = "Elsewhere"
+        XCTAssertNil(try MusicBrainz.match(inRelease: Data(json.utf8), for: song))
     }
 
     @MainActor
@@ -608,6 +632,15 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: broken), cut, "a file that can't be written is left alone")
         XCTAssertEqual(try song(reopened, "b").title, edit.title)
         XCTAssertNotNil(reopened.notice)
+    }
+
+    func testClearsOnlyItsOwnTemporaryFiles() throws {
+        let other = FileManager.default.temporaryDirectory.appending(path: "Other-\(UUID().uuidString)")
+        let files = [Storage.temporary("flac"), FileManager.default.temporaryDirectory.appending(path: "CFNetworkDownload_\(UUID().uuidString).tmp"), other]
+        for file in files { try Data([1]).write(to: file) }
+        defer { try? FileManager.default.removeItem(at: other) }
+        Storage.clearTemporary()
+        XCTAssertEqual(files.map { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }, [false, false, true])
     }
 
     func testFilters() {

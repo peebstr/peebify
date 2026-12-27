@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct PlaylistList: View {
@@ -18,7 +19,7 @@ struct PlaylistList: View {
             ForEach(library.playlists.all) { playlist in
                 let entries = library.entries(playlist)
                 NavigationLink(value: playlist.id) {
-                    row(playlist.name, entries.count) { Cover(id: entries.first?.track.coverID, points: 60) }
+                    row(playlist.name, entries.count) { Cover(id: playlist.shownCover ?? entries.first?.track.coverID, points: 60) }
                 }
             }
             .plainRow()
@@ -82,9 +83,8 @@ struct PlaylistView: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var editMode = EditMode.inactive
-    @State private var isNaming = false
+    @State private var isEditing = false
     @State private var confirmsDelete = false
-    @State private var name = ""
     @State private var selection = Selection()
     let id: UUID
 
@@ -93,7 +93,24 @@ struct PlaylistView: View {
             let entries = library.entries(playlist)
             let tracks = entries.map(\.track)
             List {
-                PlayButtons(tracks: tracks).plainRow()
+                VStack(spacing: 16) {
+                    Cover(id: playlist.shownCover ?? tracks.first?.coverID, points: 300)
+                        .frame(width: 200, height: 200)
+                        .clipShape(.rect(cornerRadius: 12))
+                    VStack(spacing: 6) {
+                        Text(playlist.name).font(.mono(.title2, .bold))
+                        if let comment = playlist.comment, !comment.isEmpty { Text(comment).font(.mono(.footnote)) }
+                        if !tracks.isEmpty { Text(tracks.details).font(.mono(.footnote)).foregroundStyle(.secondary) }
+                    }
+                    .multilineTextAlignment(.center)
+                    if tracks.isEmpty {
+                        Text("No songs yet. Hold a song and tap Add to playlist.").font(.mono(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    } else {
+                        PlayButtons(tracks: tracks)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .plainRow()
                 ForEach(Array(entries.enumerated()), id: \.offset) { position, entry in
                     TrackButton(track: entry.track) { player.play(tracks, at: position) }
                         .swipeActions(edge: .trailing) {
@@ -116,12 +133,6 @@ struct PlaylistView: View {
             .buttonStyle(.plain)
             .environment(\.editMode, $editMode)
             .selecting(selection, from: tracks)
-            .overlay {
-                if entries.isEmpty {
-                    Blank("No songs yet", "music.note.list", "Hold a song and tap Add to playlist.")
-                }
-            }
-            .navigationTitle(playlist.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -133,18 +144,14 @@ struct PlaylistView: View {
                             SelectButton(selection: selection)
                             if !playlist.isReadOnly {
                                 Button("Reorder or remove", systemImage: "arrow.up.arrow.down") { withAnimation { selection.stop(); editMode = .active } }
-                                Button("Rename", systemImage: "pencil") { name = playlist.name; isNaming = true }
+                                Button("Edit details", systemImage: "pencil") { isEditing = true }
                                 Button("Delete playlist", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                             }
                         }
                     }
                 }
             }
-            .alert("Rename playlist", isPresented: $isNaming) {
-                TextField("Name", text: $name)
-                Button("Cancel", role: .cancel) {}
-                Button("Rename") { change { $0.name = name } }.disabled(name.isBlank)
-            }
+            .sheet(isPresented: $isEditing) { PlaylistEditView(playlist: playlist, songCover: tracks.first?.coverID) }
             .confirmationDialog(
                 playlist.serverID == nil ? "Delete this playlist?" : "Delete this playlist here and on the server?",
                 isPresented: $confirmsDelete, titleVisibility: .visible
@@ -160,6 +167,86 @@ struct PlaylistView: View {
     }
 
     private func change(_ edit: (inout Playlist) -> Void) { library.changePlaylists { $0.edit(id, edit) } }
+}
+
+private struct PlaylistEditView: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var comment: String
+    @State private var photo: PhotosPickerItem?
+    @State private var picture: Data?
+    @State private var removesCover = false
+    @State private var isLoading = false
+    @State private var problem: String?
+    let playlist: Playlist
+    let songCover: String?
+
+    init(playlist: Playlist, songCover: String?) {
+        (self.playlist, self.songCover) = (playlist, songCover)
+        _name = State(initialValue: playlist.name)
+        _comment = State(initialValue: playlist.comment ?? "")
+    }
+
+    var body: some View {
+        Sheet {
+            Form {
+                Section {
+                    Group {
+                        if let picture, let image = UIImage(data: picture) { Image(uiImage: image).resizable().scaledToFill() }
+                        else { Cover(id: (removesCover ? nil : playlist.shownCover) ?? songCover, points: 140) }
+                    }
+                    .frame(width: 140, height: 140).clipShape(.rect(cornerRadius: 12))
+                    .overlay { if isLoading { ProgressView() } }
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+                }
+                Section {
+                    PhotosPicker("Choose a cover", selection: $photo, matching: .images).tint(.blue)
+                    if !removesCover, picture != nil || playlist.shownCover != nil {
+                        Button("Use the automatic cover") { (photo, picture, removesCover, problem) = (nil, nil, true, nil) }.tint(.blue)
+                    }
+                    if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
+                }
+                .listRowBackground(Color.white.opacity(0.08))
+                Section {
+                    LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing) }
+                    TextField("Description", text: $comment, axis: .vertical).lineLimit(3...8)
+                } footer: {
+                    if library.server != nil { Text("Your server gets these too.") }
+                }
+                .listRowBackground(Color.white.opacity(0.08))
+            }
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .navigationTitle("Edit playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(name.isBlank || isLoading) }
+            }
+        }
+        .task(id: photo) {
+            guard let photo else { return }
+            (isLoading, problem) = (true, nil)
+            let loaded = try? await photo.loadTransferable(type: Data.self)
+            let cover = if let loaded { await UIImage.cover(from: loaded) } else { Data?.none }
+            // Another photo was picked in the meantime.
+            guard !Task.isCancelled else { return }
+            isLoading = false
+            if let cover { (picture, removesCover) = (cover, false) } else { problem = "This picture couldn't be opened." }
+        }
+    }
+
+    private func save() {
+        library.changePlaylists {
+            $0.edit(playlist.id) {
+                $0.name = name
+                if comment != $0.comment ?? "" { $0.comment = comment }
+            }
+        }
+        if picture != nil || removesCover { library.setCover(playlist.id, picture) }
+        dismiss()
+    }
 }
 
 struct PlaylistPicker: View {

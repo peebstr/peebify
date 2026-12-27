@@ -81,7 +81,7 @@ struct PlayerView: View {
                         }
                         Button("Song info", systemImage: "info.circle") { info = player.current }
                     } label: {
-                        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
+                        Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect).accessibilityLabel("More")
                     }
                     .labelStyle(.titleAndIcon)
                     .accessibilityLabel("More")
@@ -117,8 +117,11 @@ struct PlayerView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     SlidingText(text: player.current?.title ?? "").font(.mono(.title2, .bold))
                     Button(action: openArtist, label: {
-                        Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65)).contentShape(.rect)
+                        Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65))
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(.rect)
                     })
+                    // Easier to hit, without moving anything.
+                    .padding(.vertical, -11)
                     .allowsHitTesting(album != nil)
                     .accessibilityHint("Opens the artist")
                 }
@@ -174,7 +177,10 @@ struct PlayerView: View {
                         .font(.mono(.footnote, .bold)).lineLimit(1).minimumScaleFactor(0.6)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
+                        .frame(minHeight: 44).contentShape(.rect)
                 }
+                // Easier to hit, without moving anything.
+                .padding(.vertical, -8)
                 .accessibilityIdentifier("quality")
                 .accessibilityHint("Shows or hides the bit rate")
                 HStack(spacing: 4) {
@@ -368,7 +374,7 @@ private struct QueueView: View {
                 ForEach(Array(player.queue.enumerated().dropFirst(start)), id: \.offset) { position, track in
                     Button { player.jump(to: position) } label: { TrackRow(track: track) }
                         // On the list it would turn off the swipes.
-                        .buttonStyle(.plain)
+                        .buttonStyle(.row)
                         .trackMenu(track, removal: Removal(title: "Remove from queue") { player.dequeue([position]) })
                         .swipeActions(edge: .trailing) {
                             Button("Remove", systemImage: "minus.circle", role: .destructive) { player.dequeue([position]) }.tint(.red)
@@ -415,7 +421,7 @@ struct HistoryList: View {
                             Button {
                                 player.playNow(play.track)
                             } label: { TrackRow(track: play.track) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.row)
                             .disabled(!library.isPlayable(play.track))
                             .trackMenu(play.track)
                         }

@@ -123,6 +123,8 @@ struct SoulseekView: View {
                 Button("Clear") { soulseek.forgetSearches() }.buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.footnote))
             }
             recent
+        } else if !hasSearched {
+            Blank("Search Soulseek", "magnifyingglass", "Find songs and albums other people share.").padding(.top, 60)
         }
         if hasSearched {
             HStack {
@@ -137,12 +139,12 @@ struct SoulseekView: View {
                     soulseek.showFresher()
                     shown = Self.batch
                 }
-                .buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.subheadline, .bold)).frame(minHeight: 44).contentShape(.rect)
+                .labelStyle(TappableLabelStyle()).buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.subheadline, .bold))
             }
             if soulseek.finds.isEmpty, !soulseek.isSearching, soulseek.status == .online {
-                Text(soulseek.wanted == .init() ? "Nothing found. Soulseek's server ignores searches for some artists without saying so."
-                    : "Nothing found with these filters.")
-                    .font(.mono(.footnote)).foregroundStyle(.secondary)
+                Blank("Nothing found", "magnifyingglass", soulseek.wanted == .init() ? "Soulseek's server ignores searches for some artists without saying so."
+                    : "Turn off a filter to see more.")
+                    .padding(.top, 40)
             }
             ForEach(soulseek.groups.prefix(shown)) { GroupCard(group: $0) }
             if soulseek.groups.count > shown {
@@ -153,16 +155,16 @@ struct SoulseekView: View {
 
     @ViewBuilder private var downloads: some View {
         if soulseek.downloads.isEmpty {
-            Text("Nothing downloaded yet.").foregroundStyle(.secondary)
+            Blank("No downloads yet", "arrow.down.circle", "Songs you download from other people show up here.").padding(.top, 60)
         }
         let failed = soulseek.failures.count
         if failed > 1 {
             Button("Try all \(failed) again", systemImage: "arrow.clockwise") { soulseek.retryFailures() }
-                .buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.subheadline, .bold)).frame(minHeight: 32)
+                .labelStyle(TappableLabelStyle()).buttonStyle(.plain).foregroundStyle(.blue).font(.mono(.subheadline, .bold))
         }
         ForEach(soulseek.downloads) { FindRow(find: $0.find, isInDownloads: true) }
         if soulseek.downloads.contains(where: { $0.state == .done }) {
-            Button("Clear finished") { soulseek.clearFinished() }.foregroundStyle(.blue)
+            Button { soulseek.clearFinished() } label: { Text("Clear finished").frame(minHeight: 44).contentShape(.rect) }.foregroundStyle(.blue)
             Text("Cleared songs stay in your library.").font(.mono(.footnote)).foregroundStyle(.secondary)
         }
     }
@@ -219,6 +221,7 @@ private struct CatalogView: View {
 }
 
 private struct FolderView: View {
+    @Environment(Soulseek.self) private var soulseek
     let catalog: Catalog
     let folder: String
     private let files: [Find]
@@ -231,6 +234,8 @@ private struct FolderView: View {
 
     var body: some View {
         let folders = catalog.folders(in: folder)
+        // Many apps leave the quality and length out of folder lists, but send them with search results.
+        let known = Dictionary(soulseek.finds.lazy.filter { $0.user == catalog.user && $0.folderPath == files.first?.folderPath }.map { ($0.id, $0) }) { old, _ in old }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(folders, id: \.self) { child in
@@ -249,7 +254,7 @@ private struct FolderView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                ForEach(files) { FindRow(find: $0) }
+                ForEach(files) { FindRow(find: known[$0.id] ?? $0) }
             }
             .padding()
         }
@@ -294,8 +299,11 @@ private struct GroupCard: View {
             Divider()
             ForEach(showsAll ? group.finds[...] : group.finds.prefix(Self.few)) { FindRow(find: $0, usual: best.quality) }
             if !showsAll, group.finds.count > Self.few {
-                Button("Show all \(group.finds.count)") { withAnimation { showsAll = true } }
-                    .buttonStyle(.plain).font(.mono(.footnote, .bold)).foregroundStyle(.blue).frame(minHeight: 30)
+                Button { withAnimation { showsAll = true } } label: {
+                    Text("Show all \(group.finds.count)").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+                }
+                .buttonStyle(.plain).font(.mono(.footnote, .bold)).foregroundStyle(.blue)
+                .padding(.vertical, -8)
             }
         }
         .padding(14)

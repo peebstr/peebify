@@ -152,13 +152,13 @@ struct TrackRow: View {
                 // Beside the title, large text would leave no room for it.
                 if typeSize.isAccessibilitySize { details }
             }
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             Spacer(minLength: 8)
             if !typeSize.isAccessibilitySize { details }
         }
         .frame(minHeight: usual == nil ? nil : 30)
         .contentShape(.rect)
-        .opacity(library.isPlayable(track) ? 1 : 0.4)
+        .opacity(library.isPlayable(track) ? 1 : 0.55)
     }
 
     private var details: some View {
@@ -187,13 +187,14 @@ struct TrackRows: View {
     /// Shows only these, but plays on through the rest.
     var range: Range<Int>?
     var usual: TrackRow.Usual?
+    var besideIndex = false
 
     var body: some View {
         let range = range ?? tracks.indices
         ForEach(Array(zip(range, tracks[range])), id: \.1.id) { position, track in
             TrackButton(track: track, usual: usual) { player.play(tracks, at: position) }
         }
-        .plainRow()
+        .plainRow(besideIndex: besideIndex)
     }
 }
 
@@ -209,7 +210,7 @@ struct TrackButton: View {
     var body: some View {
         let isSelecting = selection?.isOn == true
         Button { if isSelecting { selection?.toggle(track) } else { play() } } label: { TrackRow(track: track, usual: usual) }
-            .buttonStyle(.plain)
+            .buttonStyle(.row)
             .disabled(!isSelecting && !library.isPlayable(track))
             .trackMenu(track, isInAlbum: usual != nil, removal: removal)
     }

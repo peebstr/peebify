@@ -48,26 +48,26 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    NavigationLink { StorageView().blackPage() } label: { Label("Storage", systemImage: "internaldrive") }
-                    Button("Import files", systemImage: "square.and.arrow.down") { showsImporter = true }
+                    NavigationLink { StorageView().blackPage() } label: { label("Storage", "internaldrive") }
+                    Button { showsImporter = true } label: { label("Import files", "square.and.arrow.down") }
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Toggle("Download on Wi-Fi only", systemImage: "wifi", isOn: Binding {
+                    Toggle(isOn: Binding {
                         library.downloads.mobileData != .allowed
-                    } set: { library.downloads.mobileData = $0 ? .refused : .allowed }).tint(.green)
+                    } set: { library.downloads.mobileData = $0 ? .refused : .allowed }) { label("Download on Wi-Fi only", "wifi") }.tint(.green)
                 } footer: {
                     Text("For downloads from your server. Hotspots count as mobile data.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Toggle("Lyrics from LRCLIB", systemImage: "quote.bubble", isOn: $onlineLyrics).tint(.green)
+                    Toggle(isOn: $onlineLyrics) { label("Lyrics from LRCLIB", "quote.bubble") }.tint(.green)
                 } footer: {
                     Text("LRCLIB gets the title, artist, album and length of songs whose lyrics you open or that you download.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Toggle("Artists from TheAudioDB", systemImage: "person", isOn: $onlineArtists).tint(.green)
+                    Toggle(isOn: $onlineArtists) { label("Artists from TheAudioDB", "person") }.tint(.green)
                 } footer: {
                     Text("TheAudioDB gets the name of an artist when you open their page.")
                 }
@@ -93,8 +93,11 @@ struct SettingsView: View {
     }
 
     private func row(_ title: String, _ icon: String, _ value: String) -> some View {
-        LabeledContent { Text(value) } label: { Label(title, systemImage: icon) }
+        LabeledContent { Text(value) } label: { label(title, icon) }
     }
+
+    /// Set on each label, because a form gives the ones in its rows a style of its own.
+    private func label(_ title: String, _ icon: String) -> some View { Label(title, systemImage: icon).labelStyle(RoomyLabelStyle()) }
 }
 
 extension View {

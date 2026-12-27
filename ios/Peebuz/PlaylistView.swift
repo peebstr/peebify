@@ -82,7 +82,7 @@ struct FavoritesView: View {
         .selecting(selection, from: shown)
         .overlay {
             if library.favoriteTracks.isEmpty {
-                Blank("No favorites yet", "heart", "Tap the heart in the player to add a song.")
+                Blank("No favorites yet", "heart", "Tap the heart in the player, or hold a song and tap Favorite.")
             } else if shown.isEmpty {
                 Blank("None match your filters", "line.3.horizontal.decrease", "Clear the filters to see all your favorites.")
             }

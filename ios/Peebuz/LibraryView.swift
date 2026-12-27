@@ -87,14 +87,16 @@ private struct SongList: View {
     let selection: Selection
     @State private var shown: (tracks: [Track], parts: [Order.Part]) = ([], [])
 
+    private var showsIndex: Bool { order != .newest && tracks.count > 30 }
+
     var body: some View {
         List {
             ForEach(shown.parts) { part in
-                Section { TrackRows(tracks: shown.tracks, range: part.range) }.sectionIndexLabel(part.letter)
+                Section { TrackRows(tracks: shown.tracks, range: part.range, besideIndex: showsIndex) }.sectionIndexLabel(part.letter)
             }
         }
         .songList()
-        .listSectionIndexVisibility(order != .newest && tracks.count > 30 ? .visible : .hidden)
+        .listSectionIndexVisibility(showsIndex ? .visible : .hidden)
         .selecting(selection, from: shown.tracks)
         .task(id: Request(tracks: tracks, order: order)) {
             let sorted = await Self.sort(tracks, by: order)
@@ -113,7 +115,7 @@ private struct ArtistList: View {
         List {
             ForEach(Order.Part.split(artists.map(\.name))) { part in
                 Section {
-                    ForEach(artists[part.range]) { ArtistRow(artist: $0) }.plainRow()
+                    ForEach(artists[part.range]) { ArtistRow(artist: $0) }.plainRow(besideIndex: artists.count > 20)
                 }
                 .sectionIndexLabel(part.letter)
             }
@@ -282,9 +284,11 @@ private struct ArtistButton: View {
                 Image(systemName: "chevron.right").font(.mono(.caption2, .bold))
             }
             .foregroundStyle(.secondary)
-            .contentShape(.rect)
+            .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
+        // Easier to hit, without moving anything.
+        .padding(.vertical, -12)
         .accessibilityHint("Opens the artist")
     }
 }
@@ -325,7 +329,7 @@ struct SearchView: View {
                             NavigationLink(value: genre) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(genre.name).font(.mono(.subheadline, .medium))
-                                    Text("\(genre.count)").font(.mono(.footnote)).foregroundStyle(.secondary)
+                                    Text("\(genre.count) \(genre.count == 1 ? "song" : "songs")").font(.mono(.footnote)).foregroundStyle(.secondary)
                                 }
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity, alignment: .leading)

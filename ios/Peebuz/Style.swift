@@ -28,7 +28,10 @@ extension View {
     /// A list on the black background, with rows that look like the rest of the app.
     func songList() -> some View { listStyle(.plain).scrollContentBackground(.hidden).listSectionSpacing(0).environment(\.defaultMinListHeaderHeight, 0) }
 
-    func plainRow() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.init(top: 7, leading: 16, bottom: 7, trailing: 16)) }
+    /// Beside an index of letters, the rows need more room on the right.
+    func plainRow(besideIndex: Bool = false) -> some View {
+        listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.init(top: 7, leading: 16, bottom: 7, trailing: besideIndex ? 28 : 16))
+    }
 }
 
 extension View {
@@ -65,6 +68,29 @@ struct IconButtonStyle: ButtonStyle {
             .contentShape(.rect)
             .opacity(configuration.isPressed ? 0.5 : 1)
     }
+}
+
+/// Like plain, but it leaves dimming to the row. Plain would dim songs that can't play a second time.
+struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.6 : 1) }
+}
+
+/// At the largest text sizes a long title would wrap below its icon.
+struct RoomyLabelStyle: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        if typeSize.isAccessibilitySize { configuration.title } else { Label(configuration) }
+    }
+}
+
+/// Makes a plain text button as tall as a finger needs. A frame around the button itself wouldn't.
+struct TappableLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View { Label(configuration).frame(minHeight: 44).contentShape(.rect) }
+}
+
+extension ButtonStyle where Self == RowButtonStyle {
+    static var row: Self { .init() }
 }
 
 extension ButtonStyle where Self == IconButtonStyle {

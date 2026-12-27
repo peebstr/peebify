@@ -11,6 +11,7 @@ struct EditView: View {
     @State private var disc: String
     @State private var cover: Data?
     @State private var matches: [MusicBrainz.Match]?
+    @State private var chosen: String?
     @State private var isBusy = false
     @State private var isLoading = false
     @State private var search: Task<Void, Never>?
@@ -65,12 +66,7 @@ struct EditView: View {
                     if let matches, matches.isEmpty { Text("No matches. Correct the title or artist and try again.").font(.mono(.footnote)).foregroundStyle(.secondary) }
                     ForEach((matches ?? []).prefix(15)) { match in
                         Button { Task { await use(match) } } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(match.title)
-                                Text([match.artist, match.album, match.year].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.mono(.footnote)).foregroundStyle(.secondary)
-                            }
-                            .lineLimit(2)
+                            MatchRow(title: match.title, details: [match.artist, match.album, match.year], isChosen: match.id == chosen)
                         }
                     }
                 } footer: {
@@ -123,6 +119,7 @@ struct EditView: View {
     }
 
     private func use(_ match: MusicBrainz.Match) async {
+        chosen = match.id
         (edit.title, edit.artist, edit.album, edit.albumArtist) = (match.title, match.artist, match.album, match.albumArtist)
         number = match.number > 0 ? "\(match.number)" : ""
         disc = "\(match.disc)"
@@ -147,6 +144,26 @@ struct EditView: View {
     }
 }
 
+private struct MatchRow: View {
+    let title: String
+    let details: [String]
+    let isChosen: Bool
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(details.filter { !$0.isEmpty }.joined(separator: " · ")).font(.mono(.footnote)).foregroundStyle(.secondary)
+            }
+            .lineLimit(2)
+            Spacer(minLength: 8)
+            if isChosen { Image(systemName: "checkmark").foregroundStyle(Style.accent) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+}
+
 /// Changes what an album's imported songs have in common.
 struct AlbumEditView: View {
     @Environment(Library.self) private var library
@@ -156,6 +173,7 @@ struct AlbumEditView: View {
     @State private var artist: String
     @State private var cover: Data?
     @State private var matches: [MusicBrainz.Match]?
+    @State private var chosen: String?
     @State private var isBusy = false
     @State private var isLoading = false
     @State private var search: Task<Void, Never>?
@@ -194,12 +212,7 @@ struct AlbumEditView: View {
                     if let matches, matches.isEmpty { Text("No matches.").font(.mono(.footnote)).foregroundStyle(.secondary) }
                     ForEach((matches ?? []).prefix(15)) { match in
                         Button { Task { await use(match) } } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(match.album)
-                                Text([match.albumArtist, match.year].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.mono(.footnote)).foregroundStyle(.secondary)
-                            }
-                            .lineLimit(2)
+                            MatchRow(title: match.album, details: [match.albumArtist, match.year], isChosen: match.id == chosen)
                         }
                     }
                 } footer: { Text("Sends the details of the first song to MusicBrainz. It's often busy, so this can take up to a minute.") }
@@ -254,6 +267,7 @@ struct AlbumEditView: View {
     }
 
     private func use(_ match: MusicBrainz.Match) async {
+        chosen = match.id
         (title, artist) = (match.album, match.albumArtist)
         isBusy = true
         defer { isBusy = false }

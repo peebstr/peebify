@@ -85,7 +85,7 @@ private struct SelectionBar: View {
                     .disabled(tracks.isEmpty)
                 }
             } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect)
+                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect).accessibilityLabel("More")
             }
             // It opens upwards, which would put the first one last.
             .menuOrder(.fixed)

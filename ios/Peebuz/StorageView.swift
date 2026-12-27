@@ -27,41 +27,43 @@ struct StorageView: View {
                     LabeledContent("Free on this iPhone", value: size(usage.free))
                 }
                 .listRowBackground(Color.white.opacity(0.08))
-                Section {
-                    ForEach(usage.songs) { song in
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(song.track.title).foregroundStyle(song.id == player.current?.id ? Style.accent : .white)
-                                if library.duplicates.contains(where: { $0.copy.id == song.id }) {
-                                    Text("Duplicate · \(song.track.badge)").font(.mono(.footnote)).foregroundStyle(.orange)
+                if !usage.songs.isEmpty {
+                    Section {
+                        ForEach(usage.songs) { song in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(song.track.title).foregroundStyle(song.id == player.current?.id ? Style.accent : .white)
+                                    if library.duplicates.contains(where: { $0.copy.id == song.id }) {
+                                        Text("Duplicate · \(song.track.badge)").font(.mono(.footnote)).foregroundStyle(.orange)
+                                    }
+                                    Text(song.track.artist).font(.mono(.footnote)).foregroundStyle(.secondary)
                                 }
-                                Text(song.track.artist).font(.mono(.footnote)).foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text(size(song.size)).font(.mono(.footnote)).foregroundStyle(.secondary)
+                                if song.id == player.current?.id { PlayingIcon() }
                             }
-                            .lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(size(song.size)).font(.mono(.footnote)).foregroundStyle(.secondary)
-                            if song.id == player.current?.id { PlayingIcon() }
+                            .contentShape(.rect)
+                            .trackMenu(song.track, removal: library.importedFile(song.track) == nil ? nil : Removal(title: "Delete from this iPhone", icon: "trash") { deleting = song.id })
+                            .swipeActions(allowsFullSwipe: false) {
+                                // The destructive role would take the row away before you confirm.
+                                Button("Delete", systemImage: "trash") { deleting = song.id }.tint(.red)
+                            }
+                            .confirmationDialog(
+                                "Delete \"\(song.track.title)\" from this iPhone?",
+                                isPresented: Binding { deleting == song.id } set: { if !$0 { deleting = nil } }, titleVisibility: .visible
+                            ) {
+                                Button("Delete", role: .destructive) { delete(song) }
+                            } message: {
+                                Text(library.importedFile(song.track) == nil ? "You can download it from your server again."
+                                    : "This can't be undone. Songs on your server stay there.")
+                            }
                         }
-                        .contentShape(.rect)
-                        .trackMenu(song.track, removal: library.importedFile(song.track) == nil ? nil : Removal(title: "Delete from this iPhone", icon: "trash") { deleting = song.id })
-                        .swipeActions(allowsFullSwipe: false) {
-                            // The destructive role would take the row away before you confirm.
-                            Button("Delete", systemImage: "trash") { deleting = song.id }.tint(.red)
-                        }
-                        .confirmationDialog(
-                            "Delete \"\(song.track.title)\" from this iPhone?",
-                            isPresented: Binding { deleting == song.id } set: { if !$0 { deleting = nil } }, titleVisibility: .visible
-                        ) {
-                            Button("Delete", role: .destructive) { delete(song) }
-                        } message: {
-                            Text(library.importedFile(song.track) == nil ? "You can download it from your server again."
-                                : "This can't be undone. Songs on your server stay there.")
-                        }
+                    } header: { Text("Largest first") } footer: {
+                        Text("Swipe left on a song, or hold it, to delete it from this iPhone. Songs on your server stay there.")
                     }
-                } header: { Text("Largest first") } footer: {
-                    Text("Swipe left on a song to delete it from this iPhone. Songs on your server stay there.")
+                    .listRowBackground(Color.white.opacity(0.08))
                 }
-                .listRowBackground(Color.white.opacity(0.08))
             }
         }
         .scrollContentBackground(.hidden)

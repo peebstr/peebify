@@ -91,8 +91,7 @@ struct MixView: View {
         .overlay {
             if tracks?.isEmpty == true { Blank("Nothing here yet", mix.icon, mix.hint) }
         }
-        .navigationTitle(mix.rawValue)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle(mix.rawValue)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let tracks, !tracks.isEmpty {

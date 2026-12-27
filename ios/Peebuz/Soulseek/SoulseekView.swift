@@ -30,7 +30,7 @@ struct SoulseekView: View {
                 if soulseek.account == nil, soulseek.downloads.isEmpty { signedOut } else { content }
             }
             .navigationDestination(for: Place.self) { place in
-                if case .inside(let catalog, let folder) = place { FolderView(catalog: catalog, folder: folder) } else { CatalogView(place: place) }
+                if case .inside(let catalog, let folder) = place { FolderView(catalog: catalog, folder: folder).pageTitle(folder.isEmpty ? catalog.user : Catalog.name(folder)) } else { CatalogView(place: place) }
             }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -207,8 +207,7 @@ private struct CatalogView: View {
                 }
             }
         }
-        .navigationTitle(target.path.isEmpty ? target.user : Catalog.name(target.path))
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle(target.path.isEmpty ? target.user : Catalog.name(target.path))
         .toolbar {
             if !target.path.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -257,8 +256,6 @@ private struct FolderView: View {
         .overlay {
             if folders.isEmpty, files.isEmpty { Blank("Nothing to play here", "folder") }
         }
-        .navigationTitle(folder.isEmpty ? catalog.user : Catalog.name(folder))
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -434,6 +431,7 @@ struct SoulseekSettings: View {
     @State private var user = ""
     @State private var password = ""
     @State private var confirmsSignOut = false
+    @FocusState private var isTypingPassword: Bool
 
     var body: some View {
         @Bindable var soulseek = soulseek
@@ -447,10 +445,10 @@ struct SoulseekSettings: View {
                     }
                 } else {
                     TextField("Username", text: $user).textContentType(.username)
-                    SecureField("Password", text: $password).textContentType(.password)
-                    Button("Sign in") {
-                        soulseek.signIn(.init(user: user.trimmingCharacters(in: .whitespaces), password: password))
-                    }
+                        .submitLabel(.next).onSubmit { isTypingPassword = true }
+                    SecureField("Password", text: $password).textContentType(.password).focused($isTypingPassword)
+                        .submitLabel(.go).onSubmit(signIn)
+                    Button("Sign in", action: signIn)
                     .disabled(user.isEmpty || password.isEmpty)
                     .tint(.blue)
                 }
@@ -488,11 +486,17 @@ struct SoulseekSettings: View {
         .onAppear { user = soulseek.account?.user ?? "" }
     }
 
-    private var footer: some View {
+    private func signIn() {
+        guard !user.isBlank, !password.isEmpty else { return }
+        soulseek.signIn(.init(user: user.trimmingCharacters(in: .whitespaces), password: password))
+    }
+
+    @ViewBuilder private var footer: some View {
         switch soulseek.status {
         case .online: Text("Online")
         case .failed(let reason): Text(reason).foregroundStyle(.red)
-        case .connecting: Text("Connecting…")
+        // The button says so.
+        case .connecting: EmptyView()
         default: Text("A new name creates an account. Soulseek sends the password unencrypted, so don't reuse one.")
         }
     }

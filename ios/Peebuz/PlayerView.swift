@@ -330,6 +330,7 @@ private struct QueueView: View {
     enum Page: String, CaseIterable { case queue = "Queue", history = "History" }
 
     @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
     @State private var page = Page.queue
 
     var body: some View {
@@ -348,9 +349,10 @@ private struct QueueView: View {
                         ForEach(Page.allCases, id: \.self) { Text($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 200)
+                    .frame(width: 190)
                 }
-                if page == .queue { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly) }
+                if page == .queue, player.index + 1 < player.queue.count { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
             }
         }
     }
@@ -362,6 +364,7 @@ private struct QueueView: View {
             }
             let start = player.index + 1
             Section {
+                if start >= player.queue.count { Text("Nothing").foregroundStyle(.secondary).plainRow() }
                 ForEach(Array(player.queue.enumerated().dropFirst(start)), id: \.offset) { position, track in
                     Button { player.jump(to: position) } label: { TrackRow(track: track) }
                         // On the list it would turn off the swipes.
@@ -374,7 +377,18 @@ private struct QueueView: View {
                 .onDelete { player.dequeue(IndexSet($0.map { $0 + start })) }
                 .onMove { player.moveUpcoming(from: $0, to: $1) }
                 .plainRow()
-            } header: { Text("Up next").font(.mono(.footnote, .bold)) }
+            } header: {
+                HStack {
+                    Text("Up next")
+                    Spacer()
+                    if start < player.queue.count {
+                        Button("Clear") { player.dequeue(IndexSet(start..<player.queue.count)) }
+                            .foregroundStyle(.blue).buttonStyle(.plain).frame(minWidth: 44, minHeight: 44, alignment: .trailing).contentShape(.rect)
+                            .accessibilityLabel("Clear the queue")
+                    }
+                }
+                .font(.mono(.footnote, .bold))
+            }
         }
     }
 }

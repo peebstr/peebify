@@ -50,6 +50,7 @@ struct RootView: View {
     @Environment(Player.self) private var player
     @Environment(Router.self) private var router
     @State private var showsPlayer = false
+    @State private var keepsTabs = false
     @Namespace private var space
 
     var body: some View {
@@ -60,7 +61,13 @@ struct RootView: View {
             Tab("Soulseek", systemImage: "point.3.connected.trianglepath.dotted", value: .soulseek) { SoulseekView() }
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(keepsTabs ? .never : .onScrollDown)
+        // Shrunk by the last page, the tabs would stay that way on a page too short to scroll.
+        .task(id: [router.home.count, router.library.count, router.search.count]) {
+            keepsTabs = true
+            try? await Task.sleep(for: .milliseconds(600))
+            keepsTabs = false
+        }
         .tabViewBottomAccessory(isEnabled: player.current != nil) {
             MiniPlayer { showsPlayer = true }.matchedTransitionSource(id: "player", in: space)
         }

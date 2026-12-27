@@ -68,20 +68,19 @@ struct ArtistView: View {
     var body: some View {
         let (albums, guest) = library.music(by: name)
         let tracks = albums.flatMap(\.tracks) + guest
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if let info { about(info) }
-                PlayButtons(tracks: tracks)
-                if !albums.isEmpty { AlbumGrid(albums: albums, showsYear: true) }
-                if !guest.isEmpty {
-                    Text("Appears on").font(.mono(.title2, .bold))
-                    LazyVStack(spacing: 14) { TrackRows(tracks: guest) }
-                }
+        // A list, so the songs can be swiped.
+        List {
+            if let info { about(info).plainRow() }
+            PlayButtons(tracks: tracks).plainRow()
+            if !albums.isEmpty { AlbumGrid(albums: albums, showsYear: true).padding(.vertical, 8).plainRow() }
+            if !guest.isEmpty {
+                Text("Appears on").font(.mono(.title2, .bold)).accessibilityAddTraits(.isHeader).plainRow()
+                TrackRows(tracks: guest)
             }
-            .padding()
         }
+        .songList()
         .selecting(selection, from: guest)
-        .navigationTitle(name)
+        .pageTitle(name)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 // Only songs on other people's albums are listed here, so there is little to pick from.
@@ -97,25 +96,28 @@ struct ArtistView: View {
         }
     }
 
-    @ViewBuilder private func about(_ info: ArtistInfo) -> some View {
-        if let photo = info.photo.flatMap(UIImage.init) {
-            Image(uiImage: photo).resizable().scaledToFill()
-                .frame(width: 160, height: 160).clipShape(.circle)
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
-        }
-        if !info.text.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Button { withAnimation { showsAll.toggle() } } label: {
-                    Text(info.text).font(.mono(.footnote)).foregroundStyle(.secondary)
-                        .lineLimit(showsAll ? nil : 4).multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+    private func about(_ info: ArtistInfo) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if let photo = info.photo.flatMap(UIImage.init) {
+                Image(uiImage: photo).resizable().scaledToFill()
+                    .frame(width: 160, height: 160).clipShape(.circle)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+            }
+            if !info.text.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Button { withAnimation { showsAll.toggle() } } label: {
+                        Text(info.text).font(.mono(.footnote)).foregroundStyle(.secondary)
+                            .lineLimit(showsAll ? nil : 4).multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(showsAll ? "Shows less" : "Shows all of it")
+                    SwiftUI.Link("From TheAudioDB", destination: URL(string: "https://www.theaudiodb.com")!)
+                        .buttonStyle(.plain)
+                        .font(.mono(.caption)).foregroundStyle(Style.accent)
+                        .frame(minHeight: 44).contentShape(.rect)
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint(showsAll ? "Shows less" : "Shows all of it")
-                SwiftUI.Link("From TheAudioDB", destination: URL(string: "https://www.theaudiodb.com")!)
-                    .font(.mono(.caption)).foregroundStyle(Style.accent)
-                    .frame(minHeight: 44).contentShape(.rect)
             }
         }
     }

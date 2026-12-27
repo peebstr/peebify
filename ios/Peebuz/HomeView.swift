@@ -4,6 +4,8 @@ struct HomeView: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(Router.self) private var router
+    @AppStorage("section") private var section = LibraryView.Section.albums
+    @AppStorage("order") private var order = Order.title
 
     var body: some View {
         @Bindable var router = router
@@ -24,6 +26,14 @@ struct HomeView: View {
         }
     }
 
+    private func header(_ title: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.mono(.title2, .bold))
+            Image(systemName: "chevron.right").font(.mono(.footnote, .bold)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal).frame(minHeight: 44).contentShape(.rect)
+    }
+
     private var content: some View {
         let recent = library.recentAlbums()
         return ScrollView {
@@ -41,17 +51,9 @@ struct HomeView: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal)
                 if !recent.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        NavigationLink(value: Shelf.history) {
-                            HStack(spacing: 6) {
-                                Text("Recently played").font(.mono(.title2, .bold))
-                                Image(systemName: "chevron.right").font(.mono(.footnote, .bold)).foregroundStyle(.secondary)
-                            }
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens your history")
-                        .padding(.horizontal)
+                    VStack(alignment: .leading, spacing: 4) {
+                        NavigationLink(value: Shelf.history) { header("Recently played") }
+                            .buttonStyle(.plain).accessibilityHint("Opens your history")
                         AlbumRow(albums: recent)
                     }
                 }
@@ -60,8 +62,13 @@ struct HomeView: View {
                     MixGrid()
                 }
                 .padding(.horizontal)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Recently added").font(.mono(.title2, .bold)).padding(.horizontal)
+                VStack(alignment: .leading, spacing: 4) {
+                    Button {
+                        (section, order) = (.albums, .newest)
+                        router.library = NavigationPath()
+                        router.place = .library
+                    } label: { header("Recently added") }
+                        .buttonStyle(.plain).accessibilityHint("Opens your newest albums")
                     AlbumRow(albums: Array(library.newestAlbums.prefix(20)))
                 }
             }

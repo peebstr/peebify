@@ -52,7 +52,7 @@ extension View {
             .navigationDestination(for: Shelf.self) { shelf in
                 switch shelf {
                 case .favorites: FavoritesView()
-                case .history: HistoryList().navigationTitle("History").navigationBarTitleDisplayMode(.inline)
+                case .history: HistoryList().pageTitle("History")
                 }
             }
     }

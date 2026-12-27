@@ -12,6 +12,7 @@ struct EditView: View {
     @State private var cover: Data?
     @State private var matches: [MusicBrainz.Match]?
     @State private var isBusy = false
+    @State private var isLoading = false
     @State private var search: Task<Void, Never>?
     /// The file's ids gave an answer, so the button now looks for others.
     @State private var isExact = false
@@ -47,6 +48,7 @@ struct EditView: View {
                     }
                     .listRowBackground(Color.clear)
                 }
+                Section { CoverPicker(picture: $cover, isLoading: $isLoading) }.listRowBackground(Color.white.opacity(0.08))
                 Section {
                     field("Title", $edit.title)
                     field("Artist", $edit.artist)
@@ -95,13 +97,13 @@ struct EditView: View {
             .navigationTitle("Edit details")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(edit.title.isBlank || edit.artist.isBlank || isBusy) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(edit.title.isBlank || edit.artist.isBlank || isBusy || isLoading) }
             }
         }
     }
 
     private func field(_ name: String, _ text: Binding<String>) -> some View {
-        LabeledContent(name) { TextField(name, text: text).multilineTextAlignment(.trailing).autocorrectionDisabled().focused($isTyping) }
+        DetailField(name: name, text: text).focused($isTyping)
     }
 
     private func find() async {
@@ -155,6 +157,7 @@ struct AlbumEditView: View {
     @State private var cover: Data?
     @State private var matches: [MusicBrainz.Match]?
     @State private var isBusy = false
+    @State private var isLoading = false
     @State private var search: Task<Void, Never>?
     /// The file's ids gave an answer, so the button now looks for others.
     @State private var isExact = false
@@ -179,9 +182,10 @@ struct AlbumEditView: View {
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
                 }
+                Section { CoverPicker(picture: $cover, isLoading: $isLoading) }.listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    LabeledContent("Album") { TextField("Album", text: $title).multilineTextAlignment(.trailing).autocorrectionDisabled() }
-                    LabeledContent("Artist") { TextField("Artist", text: $artist).multilineTextAlignment(.trailing).autocorrectionDisabled() }
+                    DetailField(name: "Album", text: $title)
+                    DetailField(name: "Artist", text: $artist)
                 } footer: { Text(scope) }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
@@ -215,7 +219,7 @@ struct AlbumEditView: View {
                         }
                         dismiss()
                     }
-                    .tint(.blue).disabled(title.isBlank || artist.isBlank || isBusy)
+                    .tint(.blue).disabled(title.isBlank || artist.isBlank || isBusy || isLoading)
                 }
             }
         }

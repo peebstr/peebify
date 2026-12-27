@@ -31,6 +31,30 @@ extension View {
     func plainRow() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.init(top: 7, leading: 16, bottom: 7, trailing: 16)) }
 }
 
+extension View {
+    /// The title of a page in a tab. With a header that already says it, the title waits until you scroll past.
+    func pageTitle(_ title: String, belowHeader: Bool = false) -> some View { modifier(PageTitle(title: title, belowHeader: belowHeader)) }
+}
+
+private struct PageTitle: ViewModifier {
+    @State private var isPast = false
+    let title: String
+    let belowHeader: Bool
+
+    func body(content: Content) -> some View {
+        content.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            // iOS draws the title of these pages in its own font.
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    let isShown = isPast || !belowHeader
+                    Text(title).font(.mono(.body, .bold)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .opacity(isShown ? 1 : 0).accessibilityHidden(!isShown).animation(.easeInOut(duration: 0.2), value: isShown)
+                }
+            }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 290 } action: { isPast = $1 }
+    }
+}
+
 /// An icon you can tap anywhere in its 44 points. A frame around a plain button doesn't make it any bigger to the finger.
 struct IconButtonStyle: ButtonStyle {
     var maxWidth: CGFloat?

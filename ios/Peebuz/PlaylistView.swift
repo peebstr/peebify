@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 struct PlaylistList: View {
@@ -96,8 +95,7 @@ struct FavoritesView: View {
                 }
             }
         }
-        .navigationTitle("Favorites")
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle("Favorites")
     }
 }
 
@@ -116,7 +114,7 @@ struct PlaylistView: View {
             List {
                 VStack(spacing: 16) {
                     Cover(id: playlist.shownCover ?? tracks.first?.coverID, points: 300)
-                        .frame(width: 200, height: 200)
+                        .frame(width: 240, height: 240)
                         .clipShape(.rect(cornerRadius: 12))
                     VStack(spacing: 6) {
                         Text(playlist.name).font(.mono(.title2, .bold))
@@ -155,7 +153,7 @@ struct PlaylistView: View {
                 let ids = Set(picked.map(\.id))
                 remove(playlist.songs.indices.filter { ids.contains(playlist.songs[$0]) })
             })
-            .navigationBarTitleDisplayMode(.inline)
+            .pageTitle(playlist.name, belowHeader: true)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if editMode.isEditing {
@@ -191,11 +189,9 @@ struct PlaylistEditView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var comment: String
-    @State private var photo: PhotosPickerItem?
     @State private var picture: Data?
     @State private var removesCover = false
     @State private var isLoading = false
-    @State private var problem: String?
     let playlist: Playlist
     let songCover: String?
 
@@ -219,15 +215,14 @@ struct PlaylistEditView: View {
                     .listRowBackground(Color.clear)
                 }
                 Section {
-                    PhotosPicker("Choose a cover", selection: $photo, matching: .images).tint(.blue)
+                    CoverPicker(picture: $picture, isLoading: $isLoading).onChange(of: picture) { if picture != nil { removesCover = false } }
                     if !removesCover, picture != nil || playlist.hasOwnCover == true {
-                        Button("Use the automatic cover") { (photo, picture, removesCover, problem) = (nil, nil, true, nil) }.tint(.blue)
+                        Button("Use the automatic cover") { (picture, removesCover) = (nil, true) }.tint(.blue)
                     }
-                    if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing) }
+                    DetailField(name: "Name", text: $name)
                     TextField("Description", text: $comment, axis: .vertical).lineLimit(3...8)
                 } footer: {
                     if library.server != nil { Text("Your server gets these too.") }
@@ -241,16 +236,6 @@ struct PlaylistEditView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.blue).disabled(name.isBlank || isLoading) }
             }
-        }
-        .task(id: photo) {
-            guard let photo else { return }
-            (isLoading, problem) = (true, nil)
-            let loaded = try? await photo.loadTransferable(type: Data.self)
-            let cover = if let loaded { await UIImage.cover(from: loaded) } else { Data?.none }
-            // Another photo was picked in the meantime.
-            guard !Task.isCancelled else { return }
-            isLoading = false
-            if let cover { (picture, removesCover) = (cover, false) } else { problem = "This picture couldn't be opened." }
         }
     }
 

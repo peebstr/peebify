@@ -56,6 +56,13 @@ struct LibraryView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if !library.tracks.isEmpty {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if library.server != nil {
+                    let isOn = library.filter.place == .phone
+                    Button("On this iPhone", systemImage: "iphone") { library.filter.place = isOn ? .any : .phone }
+                        .tint(isOn ? .blue : .white)
+                        .accessibilityValue(isOn ? "On" : "Off")
+                        .disabled(section == .playlists)
+                }
                 Button("Filters", systemImage: "line.3.horizontal.decrease") { showsFilter = true }
                     .tint(library.filter.isOn ? .blue : .white)
                     .disabled(section == .playlists)
@@ -183,6 +190,8 @@ struct AlbumCell: View {
             .lineLimit(1)
         }
         .buttonStyle(.plain)
+        // The artist page is a list, which would add an arrow.
+        .navigationLinkIndicatorVisibility(.hidden)
         .menu(.album(album))
     }
 }
@@ -206,8 +215,7 @@ struct GenreView: View {
                 DownloadButton(tracks: tracks)
             }
         }
-        .navigationTitle(genre.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle(genre.name)
     }
 }
 
@@ -251,7 +259,7 @@ struct AlbumView: View {
         }
         .songList()
         .selecting(selection, from: album.tracks)
-        .navigationBarTitleDisplayMode(.inline)
+        .pageTitle(album.title, belowHeader: true)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }

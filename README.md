@@ -65,11 +65,13 @@ On a free Apple account, the app stops opening after 7 days unless you refresh i
 
 ## Connect your server
 
-Set up Navidrome with [their guide](https://www.navidrome.org/docs/installation/), then enter its address and your account in the app.
+I recommend [Navidrome](https://www.navidrome.org). It's what I use, and what Peebify is developed and [tested](docs/development.md#test) with. Set it up with [their guide](https://www.navidrome.org/docs/installation/), then enter its address and your account in the app.
 
 Use HTTPS, because iOS blocks plain HTTP to most addresses. If your server is on Tailscale, [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) gives you an HTTPS address, and the phone has to be connected to Tailscale to reach it.
 
-Playlist covers need Navidrome 0.61 or newer. I only use Navidrome. In a test, [gonic](https://github.com/sentriz/gonic) 0.23 mostly worked, but it doesn't tell the bit depth or sample rate, doesn't list AIFF files, and can't take playlist covers.
+Playlist covers need Navidrome 0.61 or newer.
+
+Other Subsonic servers may work, but aren't tested with each release. In a one-time test, [gonic](https://github.com/sentriz/gonic) 0.23 mostly worked, but it doesn't tell the bit depth or sample rate, doesn't list AIFF files, and can't take playlist covers.
 
 ## Limits
 

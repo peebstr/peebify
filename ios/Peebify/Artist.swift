@@ -1,14 +1,28 @@
 import CryptoKit
 import SwiftUI
 
-struct ArtistInfo: Codable {
-    static let onlineKey = "onlineArtists"
+struct ArtistInfo: Codable, Equatable {
+    struct Source: Codable, Equatable {
+        var name: String
+        var link: URL?
+        static let audioDB = Source(name: "TheAudioDB", link: AudioDB.home)
+    }
 
-    var text: String
+    static let onlineKey = "onlineArtists"
+    /// Raise it when there's a better place to look, so saved artists are fetched again.
+    private static let current = 2
+
+    var text = ""
     var photo: Data?
+    var textSource: Source?
+    var photoSource: Source?
+    var version: Int?
+
+    var isOutdated: Bool { version != Self.current }
+    private var isComplete: Bool { !text.isEmpty && photo != nil }
 
     struct Reply: Decodable {
-        struct Artist: Decodable { let strArtist: String, strBiography, strBiographyEN, strArtistThumb: String? }
+        struct Artist: Decodable { let idArtist, strMusicBrainzID, strBiography, strBiographyEN, strArtistThumb: String?, strArtist: String }
         let artists: [Artist]?
     }
 
@@ -19,38 +33,73 @@ struct ArtistInfo: Codable {
     }
 
     static func saved(_ name: String) -> ArtistInfo? {
-        (try? Data(contentsOf: file(name))).flatMap { try? JSONDecoder().decode(ArtistInfo.self, from: $0) }
+        guard var info = (try? Data(contentsOf: file(name))).flatMap({ try? JSONDecoder().decode(ArtistInfo.self, from: $0) }) else { return nil }
+        // Before there were other sources, everything came from there.
+        if info.version == nil { (info.textSource, info.photoSource) = (.audioDB, .audioDB) }
+        return info
     }
 
-    @MainActor static func fetch(_ name: String) async -> ArtistInfo? {
-        guard UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true,
-              !["Unknown Artist", "Various Artists"].contains(name), !unknown.contains(name) else { return nil }
-        // 123 is the key TheAudioDB gives everyone. It allows 30 requests a minute.
-        var parts = URLComponents(string: "https://www.theaudiodb.com/api/v1/json/123/search.php")!
-        parts.queryItems = [URLQueryItem(name: "s", value: name)]
-        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
-        guard let data = await load(parts.url!), let reply = try? JSONDecoder().decode(Reply.self, from: data) else { return nil }
-        guard let found = best(reply, name: name) else {
-            unknown.insert(name)
+    mutating func fill(from other: ArtistInfo) {
+        if text.isEmpty { (text, textSource) = (other.text, other.textSource) }
+        if photo == nil { (photo, photoSource) = (other.photo, other.photoSource) }
+    }
+
+    @MainActor static func fetch(_ name: String, from server: Server?, musicBrainzID: String?) async -> ArtistInfo? {
+        guard !["Unknown Artist", "Various Artists"].contains(name), !unknown.contains(name) else { return nil }
+        var (info, id, hasFailed) = (ArtistInfo(version: current), musicBrainzID, false)
+        if let server {
+            do {
+                if let found = try await server.artist(name) {
+                    info.fill(from: found.info)
+                    id = id ?? found.musicBrainzID
+                }
+            } catch { hasFailed = true }
+        }
+        if !info.isComplete, UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true {
+            do { if let found = try await audioDB(name, id) { info.fill(from: found) } } catch { hasFailed = true }
+        }
+        let old = saved(name)
+        if let old { info.fill(from: old) }
+        guard !info.text.isEmpty || info.photo != nil else {
+            if !hasFailed { unknown.insert(name) }
             return nil
         }
-        var info = ArtistInfo(text: (found.strBiography ?? found.strBiographyEN ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
-        if let link = found.strArtistThumb, let url = URL(string: link + "/medium") {
-            info.photo = await load(url)
-            if info.photo == nil { return info }
-        }
+        // What is missing may be there the next time.
+        if hasFailed, !info.isComplete { info.version = old?.version ?? 0 }
         try? JSONEncoder().encode(info).write(to: file(name), options: .atomic)
         return info
     }
 
-    static func best(_ reply: Reply, name: String) -> Reply.Artist? {
-        reply.artists?.first { $0.strArtist.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+    private static func audioDB(_ name: String, _ id: String?) async throws -> ArtistInfo? {
+        var found: Reply.Artist?
+        if let id { found = best(try await AudioDB.get(Reply.self, "artist-mb", ("i", id)), id: id) }
+        if found == nil { found = best(try await AudioDB.get(Reply.self, "search", ("s", name)), name: name, id: id) }
+        guard let found else { return nil }
+        let source = Source(name: "TheAudioDB", link: found.idArtist.map { AudioDB.home.appending(path: "artist/\($0)") } ?? AudioDB.home)
+        var info = ArtistInfo(text: (found.strBiography ?? found.strBiographyEN ?? "").trimmingCharacters(in: .whitespacesAndNewlines), textSource: source)
+        if let link = found.strArtistThumb, let url = URL(string: link + "/medium") {
+            (info.photo, info.photoSource) = (try await Online.data(URLRequest(url: url, timeoutInterval: 15)), source)
+        }
+        return info
     }
 
-    private static func load(_ url: URL) async -> Data? {
-        guard let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 15)),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return data
+    static func best(_ reply: Reply, name: String, id: String?) -> Reply.Artist? {
+        reply.artists?.first {
+            // Another id is another artist with the same name.
+            let isOther = id != nil && !($0.strMusicBrainzID ?? "").isEmpty && $0.strMusicBrainzID?.lowercased() != id?.lowercased()
+            return !isOther && isSame($0.strArtist, name)
+        }
+    }
+
+    static func best(_ reply: Reply, id: String) -> Reply.Artist? { reply.artists?.first { $0.strMusicBrainzID?.lowercased() == id.lowercased() } }
+
+    static func isSame(_ one: String, _ other: String) -> Bool { one.compare(other, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+
+    /// Servers pass on Last.fm's text with its links.
+    static func plain(_ html: String) -> String {
+        let text = html.replacing(/<a [^>]*>\s*Read more[^<]*<\/a>\.?/.ignoresCase(), with: "").replacing(/<[^>]+>/, with: "")
+        return [("&quot;", "\""), ("&#39;", "'"), ("&#34;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")]
+            .reduce(text) { $0.replacing($1.0, with: $1.1) }.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -85,19 +134,22 @@ struct ArtistView: View {
         }
         .task(id: library.hasNetwork) {
             if info == nil { info = ArtistInfo.saved(name) }
-            guard info == nil, library.hasNetwork else { return }
-            let found = await ArtistInfo.fetch(name)
-            if !Task.isCancelled { withAnimation { info = found } }
+            guard info?.isOutdated ?? true, library.hasNetwork else { return }
+            let found = await ArtistInfo.fetch(name, from: library.server, musicBrainzID: library.musicBrainzID(ofArtist: name))
+            if let found, !Task.isCancelled { withAnimation { info = found } }
         }
     }
 
     private func about(_ info: ArtistInfo) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             if let photo = info.photo.flatMap(UIImage.init) {
-                Image(uiImage: photo).resizable().scaledToFill()
-                    .frame(width: 160, height: 160).clipShape(.circle)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
+                VStack(spacing: 4) {
+                    Image(uiImage: photo).resizable().scaledToFill()
+                        .frame(width: 160, height: 160).clipShape(.circle)
+                        .accessibilityHidden(true)
+                    if info.text.isEmpty || info.photoSource != info.textSource { credit("Photo from", info.photoSource) }
+                }
+                .frame(maxWidth: .infinity)
             }
             if !info.text.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -108,12 +160,23 @@ struct ArtistView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint(showsAll ? "Shows less" : "Shows all of it")
-                    SwiftUI.Link("From TheAudioDB", destination: URL(string: "https://www.theaudiodb.com")!)
-                        .buttonStyle(.plain)
-                        .font(.mono(.caption)).foregroundStyle(Style.accent)
-                        .frame(minHeight: 44).contentShape(.rect)
+                    credit("From", info.textSource)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func credit(_ words: String, _ source: ArtistInfo.Source?) -> some View {
+        if let source {
+            Group {
+                if let link = source.link {
+                    SwiftUI.Link("\(words) \(source.name)", destination: link).buttonStyle(.plain).foregroundStyle(Style.accent)
+                        .frame(minHeight: 44).contentShape(.rect)
+                } else {
+                    Text("\(words) \(source.name)").foregroundStyle(.secondary)
+                }
+            }
+            .font(.mono(.caption))
         }
     }
 }

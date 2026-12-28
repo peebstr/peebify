@@ -18,7 +18,7 @@ Filters narrow the library by quality, genre, date added, and whether a song is 
 
 Swipe a song right to queue it. Hold a song, album, artist or playlist for more. To change several songs at once, tap "..." above a list, then Select songs.
 
-An artist's page lists their albums by year and the songs they appear on. The photo and biography come from [TheAudioDB](https://www.theaudiodb.com), which gets the artist's name when you open the page. It finds artists by name only, so it doesn't know everyone and can mix up two with the same name. You can turn this off in Settings.
+An artist's page lists their albums by year and the songs they appear on. The photo and biography come from your server. Navidrome looks them up on Deezer and other services, unless you turned that off there. What's missing comes from [TheAudioDB](https://www.theaudiodb.com), which gets the artist's MusicBrainz id, or the name if there's none. By name it can mix up two artists. You can turn TheAudioDB off in Settings. The page says where the text and the photo are from.
 
 ## Favorites and playlists
 

@@ -81,7 +81,7 @@ struct SettingsView: View {
                 Section {
                     Toggle(isOn: $onlineArtists) { label("Artists from TheAudioDB", "person") }.tint(.green)
                 } footer: {
-                    Text("TheAudioDB gets the name of an artist when you open their page.")
+                    Text("Your server is asked first. If it has no photo or biography, TheAudioDB gets the artist's name or MusicBrainz id when you open their page.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
             }

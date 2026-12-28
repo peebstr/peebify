@@ -153,6 +153,24 @@ struct Server: Codable, Equatable {
         return data
     }
 
+    func artist(_ name: String) async throws -> (info: ArtistInfo, musicBrainzID: String?)? {
+        let query = ["query": name, "artistCount": "20", "albumCount": "0", "songCount": "0"]
+        guard let found = try await call("search3", query, timeout: 10).searchResult3?.artist?.first(where: { ArtistInfo.isSame($0.name, name) }) else { return nil }
+        // The server may have to ask others first.
+        let reply = try await call("getArtistInfo2", ["id": found.id, "count": "0"], timeout: 20).artistInfo2
+        let text = ArtistInfo.plain(reply?.biography ?? "")
+        let isLastFM = reply?.biography?.contains("last.fm/") == true
+        var info = ArtistInfo(text: text, textSource: isLastFM ? .init(name: "Last.fm", link: reply?.lastFmUrl.flatMap(URL.init)) : .init(name: "your server"))
+        if let link = reply?.largeImageUrl, !link.isEmpty, let url = URL(string: link) {
+            // Behind a proxy, the server can get its own address wrong.
+            var photo = try? await Online.data(URLRequest(url: url, timeoutInterval: 15))
+            if photo == nil, let cover = found.coverArt { photo = try? await self.cover(cover) }
+            (info.photo, info.photoSource) = (photo, .init(name: "your server"))
+        }
+        let id = [found.musicBrainzId, reply?.musicBrainzId].compactMap { $0 }.first { !$0.isEmpty }
+        return (info, id)
+    }
+
     func lyrics(_ track: Track) async throws -> Lyrics? {
         let found = try await call("getLyricsBySongId", ["id": track.id], timeout: 10).lyricsList?.structuredLyrics ?? []
         return (found.first { $0.synced } ?? found.first)?.asLyrics
@@ -182,7 +200,7 @@ struct Server: Codable, Equatable {
         struct Body: Decodable {
             let status: String
             let error: Problem?
-            let searchResult3: Songs?
+            let searchResult3: Found?
             let starred2: Songs?
             let scanStatus: Scan?
             let lyricsList: LyricsList?
@@ -190,7 +208,10 @@ struct Server: Codable, Equatable {
             let album: Songs?
             let playlists: Lists?
             let playlist: Playlist?
+            let artistInfo2: ArtistReply?
         }
+        struct Artist: Decodable { let id, name: String, coverArt, musicBrainzId: String? }
+        struct ArtistReply: Decodable { let biography, musicBrainzId, lastFmUrl, largeImageUrl: String? }
         struct Albums: Decodable { let album: [Album]? }
         struct Album: Decodable { let id: String, played: Date? }
         struct Genre: Decodable { let name: String }
@@ -206,6 +227,7 @@ struct Server: Codable, Equatable {
         struct Problem: Decodable { let code: Int?; let message: String? }
         struct Scan: Decodable { let scanning: Bool?; let count: Int?; let lastScan: String? }
         struct Songs: Decodable { let song: [Song]? }
+        struct Found: Decodable { let song: [Song]?, artist: [Artist]? }
         struct LyricsList: Decodable { let structuredLyrics: [Text]? }
         struct Text: Decodable {
             struct Line: Decodable { let start: Double?; let value: String }

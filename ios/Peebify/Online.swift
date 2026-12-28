@@ -9,6 +9,25 @@ enum Online {
         request.setValue(agent, forHTTPHeaderField: "User-Agent")
         return request
     }
+
+    static func data(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
+    }
+}
+
+/// Its terms allow keeping what the API returns, with a link back. An app in an app store needs a paid key.
+enum AudioDB {
+    static let home = URL(string: "https://www.theaudiodb.com")!
+
+    static func get<Reply: Decodable>(_ type: Reply.Type, _ page: String, _ query: (name: String, value: String)) async throws -> Reply {
+        // 123 is the key it gives everyone. It allows 30 requests a minute.
+        var parts = URLComponents(string: "https://www.theaudiodb.com/api/v1/json/123/\(page).php")!
+        parts.queryItems = [URLQueryItem(name: query.name, value: query.value)]
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
+        return try JSONDecoder().decode(type, from: try await Online.data(URLRequest(url: parts.url!, timeoutInterval: 15)))
+    }
 }
 
 actor Pace {

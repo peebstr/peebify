@@ -114,6 +114,11 @@ final class Library {
         return (Album.newestFirst(own), tracks.filter { $0.mainArtist == artist && !ids.contains($0.albumID) })
     }
 
+    func musicBrainzID(ofArtist name: String) -> String? {
+        let songs = tracks.lazy.filter { $0.albumArtist == name && $0.importedPath != nil }.prefix(3)
+        return songs.compactMap { self.importedFile($0).flatMap(FLACFile.init(url:))?.tags["MUSICBRAINZ_ALBUMARTISTID"] }.compactMap(UUID.init(uuidString:)).first?.uuidString.lowercased()
+    }
+
     func tracks(inGenre name: String) -> [Track] { albums.flatMap(\.tracks).filter { $0.genres?.contains(name) ?? false } }
 
     var favoriteTracks: [Track] { tracks.filter { favorites.contains($0.id) } }

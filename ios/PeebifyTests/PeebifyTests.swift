@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import MediaPlayer
 import XCTest
 @testable import Peebify
@@ -172,11 +173,49 @@ final class PeebifyTests: XCTestCase {
     }
 
     func testReadsArtists() throws {
-        let json = #"{"artists":[{"strArtist":"Bjork","strBiography":"Singer","strArtistThumb":null}]}"#
-        let reply = try JSONDecoder().decode(ArtistInfo.Reply.self, from: Data(json.utf8))
-        XCTAssertEqual(ArtistInfo.best(reply, name: "björk")?.strBiography, "Singer")
-        XCTAssertNil(ArtistInfo.best(reply, name: "Bjorn"))
-        XCTAssertNil(ArtistInfo.best(try JSONDecoder().decode(ArtistInfo.Reply.self, from: Data(#"{"artists":null}"#.utf8)), name: "x"))
+        func reply(_ json: String) throws -> ArtistInfo.Reply { try JSONDecoder().decode(ArtistInfo.Reply.self, from: Data(json.utf8)) }
+        let bjork = try reply(#"{"artists":[{"strArtist":"Bjork","strMusicBrainzID":"AB","strBiography":"Singer","strArtistThumb":null}]}"#)
+        XCTAssertEqual(ArtistInfo.best(bjork, name: "björk", id: nil)?.strBiography, "Singer")
+        XCTAssertNotNil(ArtistInfo.best(bjork, name: "björk", id: "ab"))
+        XCTAssertNil(ArtistInfo.best(bjork, name: "björk", id: "cd"), "someone else with the same name")
+        XCTAssertNil(ArtistInfo.best(bjork, name: "Bjorn", id: nil))
+        XCTAssertNotNil(ArtistInfo.best(bjork, id: "ab"))
+        XCTAssertNil(ArtistInfo.best(bjork, id: "cd"))
+        XCTAssertNil(ArtistInfo.best(try reply(#"{"artists":null}"#), name: "x", id: nil))
+    }
+
+    func testArtistSourcesFillEachOthersGaps() throws {
+        let server = ArtistInfo.Source(name: "your server")
+        var info = ArtistInfo(text: "From the server", textSource: server)
+        info.fill(from: ArtistInfo(text: "Other", photo: Data([1]), textSource: .audioDB, photoSource: .audioDB))
+        XCTAssertEqual(info, ArtistInfo(text: "From the server", photo: Data([1]), textSource: server, photoSource: .audioDB))
+        XCTAssertEqual(ArtistInfo.plain(#"Tom &amp; <b>Ann</b> &quot;live&quot;. <a target="_blank" href="https://www.last.fm/x">Read more on Last.fm</a>."#), "Tom & Ann \"live\".")
+    }
+
+    func testArtistsSavedByOlderVersionsAreFetchedAgain() throws {
+        let name = "Test-\(UUID().uuidString)"
+        let file = Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(#"{"text":"Old","photo":"AQ=="}"#.utf8).write(to: file)
+        let old = try XCTUnwrap(ArtistInfo.saved(name))
+        XCTAssertTrue(old.isOutdated)
+        XCTAssertEqual([old.textSource, old.photoSource], [.audioDB, .audioDB])
+        XCTAssertEqual(old.text, "Old")
+    }
+
+    @MainActor func testKeepsAnOldArtistWhenNothingAnswers() async throws {
+        let name = "Test-\(UUID().uuidString)"
+        let file = Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+        UserDefaults.standard.set(false, forKey: ArtistInfo.onlineKey)
+        defer {
+            UserDefaults.standard.removeObject(forKey: ArtistInfo.onlineKey)
+            try? FileManager.default.removeItem(at: file)
+        }
+        try Data(#"{"text":"Old","photo":"AQ=="}"#.utf8).write(to: file)
+        let off = Server(url: URL(string: "http://127.0.0.1:9")!, user: "me", password: "p")
+        let info = await ArtistInfo.fetch(name, from: off, musicBrainzID: nil)
+        XCTAssertEqual(info?.text, "Old")
+        XCTAssertEqual(info?.photoSource, .audioDB)
     }
 
     func testDuplicatesAreListedOnce() {

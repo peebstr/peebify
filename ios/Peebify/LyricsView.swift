@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct LyricsView: View {
-    private enum Phase { case loading, found(Lyrics), missing(String) }
+    private enum Phase { case loading, found(Lyrics), missing(String), offer(LRCLIB.Offer, Track) }
 
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
@@ -9,6 +9,7 @@ struct LyricsView: View {
     let lookups: Int
     @State private var phase = Phase.loading
     @State private var active: Int?
+    @State private var accepted = 0
     @State private var lastTouch = Date.distantPast
 
     var body: some View {
@@ -16,12 +17,28 @@ struct LyricsView: View {
             switch phase {
             case .loading: ProgressView()
             case .missing(let reason): Text(reason).foregroundStyle(.white.opacity(0.65)).multilineTextAlignment(.center)
+            case .offer(let offer, let track): question(offer, track)
             case .found(let lyrics) where lyrics.lines.isEmpty: Text("Instrumental").foregroundStyle(.white.opacity(0.65))
             case .found(let lyrics): list(lyrics)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: "\(lookups) \(player.current?.id ?? "")") { await follow() }
+        .task(id: "\(lookups) \(accepted) \(player.current?.id ?? "")") { await follow() }
+    }
+
+    private func question(_ offer: LRCLIB.Offer, _ track: Track) -> some View {
+        VStack(spacing: 12) {
+            Text("Lyrics exist for a \(Track.clock(offer.duration)) version. Yours is \(Track.clock(track.duration)).")
+            Text("The lines may come at the wrong time.").font(.mono(.footnote)).foregroundStyle(.white.opacity(0.65))
+            Button {
+                do {
+                    try offer.lyrics.save(for: track)
+                    accepted += 1
+                } catch { phase = .missing("Couldn't save the lyrics. \(error.localizedDescription)") }
+            } label: { Text("Use anyway").font(.mono(.subheadline, .bold)).frame(minHeight: 44).contentShape(.rect) }
+                .buttonStyle(.plain).foregroundStyle(Style.accent)
+        }
+        .multilineTextAlignment(.center)
     }
 
     private func list(_ lyrics: Lyrics) -> some View {
@@ -71,7 +88,8 @@ struct LyricsView: View {
         stale = nil
         do {
             guard let lyrics = try await Lyrics.find(track, file: library.localFile(track), server: library.server, again: again) else {
-                if !Task.isCancelled { phase = .missing("No lyrics found.") }
+                let offer = await Lyrics.ofAnotherLength(track)
+                if !Task.isCancelled { phase = offer.map { .offer($0, track) } ?? .missing("No lyrics found.") }
                 return
             }
             guard !Task.isCancelled else { return }

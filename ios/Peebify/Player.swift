@@ -100,6 +100,7 @@ final class Player {
             }.store(in: &observers)
         connectRemote()
         readOutput()
+        publishTrack()
     }
 
     func play(_ tracks: [Track], at start: Int? = nil, shuffled: Bool = false, bySiri: Bool = false) {
@@ -363,6 +364,8 @@ final class Player {
 
     private func fetch(_ track: Track, from server: Server) {
         isFetching = true
+        // iOS lets an app in the background start its sound right after a press, but not once the song is here.
+        activateSession()
         let song = arriving[track.id] ?? ArrivingSong(track, from: server)
         arriving[track.id] = song
         song.startOrResume()
@@ -585,7 +588,9 @@ final class Player {
         let center = MPRemoteCommandCenter.shared()
         func on(_ command: MPRemoteCommand, _ action: @escaping @MainActor (Player) -> Void) {
             command.addTarget { [weak self] _ in
-                Task { @MainActor in if let self { action(self) } }
+                // iOS may freeze the app again as soon as this returns, so it can't be left for later.
+                if Thread.isMainThread { MainActor.assumeIsolated { if let self { action(self) } } }
+                else { DispatchQueue.main.sync { if let self { action(self) } } }
                 return .success
             }
         }

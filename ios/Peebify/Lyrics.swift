@@ -41,9 +41,19 @@ struct Lyrics: Codable, Hashable {
 extension Lyrics {
     static let onlineKey = "onlineLyrics"
 
+    private static func file(for track: Track) -> URL {
+        Storage.lyrics.appending(path: SHA256.hash(data: Data(track.id.utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+    }
+
+    func save(for track: Track) throws { try JSONEncoder().encode(self).write(to: Self.file(for: track), options: .atomic) }
+
+    static func ofAnotherLength(_ track: Track) async -> LRCLIB.Offer? {
+        guard UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true, track.duration >= 1 else { return nil }
+        return try? await LRCLIB.ofAnotherLength(track)
+    }
+
     @concurrent static func find(_ track: Track, file: URL?, server: Server?, again: Bool = false) async throws -> Lyrics? {
-        let name = SHA256.hash(data: Data(track.id.utf8)).map { String(format: "%02x", $0) }.joined()
-        let saved = Storage.lyrics.appending(path: name + ".json")
+        let saved = Self.file(for: track)
         let old = (try? Data(contentsOf: saved)).flatMap { try? JSONDecoder().decode(Lyrics.self, from: $0) }
         if let old, !again { return old }
 
@@ -74,6 +84,7 @@ extension Lyrics {
 
 enum LRCLIB {
     struct Record: Decodable {
+        let trackName, artistName: String?
         let duration: Double?
         let instrumental: Bool?
         let plainLyrics, syncedLyrics: String?
@@ -96,6 +107,35 @@ enum LRCLIB {
             if let first { return first }
             throw error
         }
+    }
+
+    struct Offer: Equatable { let lyrics: Lyrics, duration: Double }
+
+    static func ofAnotherLength(_ track: Track) async throws -> Offer? {
+        offer(try await fetch([Record].self, "search", ["track_name": track.title, "artist_name": track.artist]) ?? [], for: track)
+    }
+
+    /// The most common length is usually the album's.
+    static func offer(_ records: [Record], for track: Track) -> Offer? {
+        let same = records.compactMap { record -> Offer? in
+            guard let length = record.duration, let lyrics = record.lyrics, !lyrics.lines.isEmpty, let title = record.trackName, let artist = record.artistName,
+                  Find.plain(title) == Find.plain(track.title), isBy(track.artist, artist) else { return nil }
+            return Offer(lyrics: lyrics, duration: length)
+        }
+        func votes(_ offer: Offer) -> (Int, Int) { (same.count { abs($0.duration - offer.duration) <= 2 }, offer.lyrics.isSynced ? 1 : 0) }
+        return same.max { votes($0) < votes($1) }
+    }
+
+    /// Guests are written in many ways, so only the first artist counts.
+    private static func isBy(_ mine: String, _ theirs: String) -> Bool {
+        func folded(_ text: String) -> String {
+            text.replacing(/[\(\[]?\b(feat|ft)\b.*/.ignoresCase(), with: "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).trimmingCharacters(in: .whitespaces)
+        }
+        func starts(_ long: String, _ short: String) -> Bool {
+            !short.isEmpty && long.hasPrefix(short) && long.dropFirst(short.count).first.map { !$0.isLetter && !$0.isNumber } ?? true
+        }
+        let (mine, theirs) = (folded(mine), folded(theirs))
+        return starts(mine, theirs) || starts(theirs, mine)
     }
 
     static func better(_ exact: Lyrics?, _ other: Lyrics?) -> Lyrics? { exact == nil || other?.isSynced == true ? other : exact }

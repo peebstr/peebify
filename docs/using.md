@@ -50,7 +50,7 @@ Storage also has an export. You get a folder with the songs that are only on the
 
 ## Lyrics
 
-Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings. If the lyrics are wrong or not synced, the player's menu can look them up again.
+Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings. If LRCLIB only has them for a version of another length, Peebify says so and lets you use them anyway. If the lyrics are wrong or not synced, the player's menu can look them up again.
 
 ## Song details
 

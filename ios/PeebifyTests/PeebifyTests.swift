@@ -291,6 +291,54 @@ final class PeebifyTests: XCTestCase {
         XCTAssertNil(LRCLIB.best(records, duration: 230))
     }
 
+    func testOffersLyricsOfAnotherLength() throws {
+        func record(_ length: Double, _ text: String, title: String = "911 / Mr. Lonely", artist: String = "Tyler, The Creator, Frank Ocean", synced: Bool = true) -> String {
+            #"{"trackName":"\#(title)","artistName":"\#(artist)","duration":\#(length),"plainLyrics":"\#(text)","syncedLyrics":\#(synced ? "\"[00:01.00]\(text)\"" : "null")}"#
+        }
+        func offer(_ records: [String], artist: String = "Tyler, The Creator ft. Frank Ocean & Steve Lacy") throws -> LRCLIB.Offer? {
+            let song = Track(id: "1", title: "911 / Mr. Lonely", artist: artist, album: "", albumArtist: "", albumID: "", duration: 154, format: "FLAC")
+            return LRCLIB.offer(try JSONDecoder().decode([LRCLIB.Record].self, from: Data("[\(records.joined(separator: ","))]".utf8)), for: song)
+        }
+        let found = try offer([record(80, "short"), record(256, "plain", synced: false), record(255, "album", title: "911 / Mr. Lonely (feat. Frank Ocean)"), record(598, "long")])
+        XCTAssertEqual(found?.duration, 255)
+        XCTAssertEqual(found?.lyrics.lines.map(\.text), ["album"])
+        XCTAssertNil(try offer([record(256, "x", title: "911")]))
+        XCTAssertNil(try offer([record(256, "x", artist: "Tyler Childers")]))
+        XCTAssertNil(try offer([record(256, "x", artist: "Madonna")], artist: "M"), "only the start of another name")
+        XCTAssertNotNil(try offer([record(256, "x", artist: "M & Friends")], artist: "M"))
+        XCTAssertNil(try offer([]))
+    }
+
+    func testAcceptedLyricsAreKept() async throws {
+        let id = "Test-\(UUID().uuidString)"
+        let song = track(id)
+        let file = Storage.lyrics.appending(path: SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        try Lyrics(text: "[00:01.00]words").save(for: song)
+        let found = try await Lyrics.find(song, file: nil, server: nil)
+        XCTAssertEqual(found?.lines.map(\.text), ["words"])
+    }
+
+    @MainActor func testTellsIOSWhatPlayWouldContinue() throws {
+        let song = track("import:restored", title: "Restored", path: "restored.wav")
+        let queue = try? Data(contentsOf: Storage.queue), place = UserDefaults.standard.data(forKey: "place")
+        defer {
+            try? queue?.write(to: Storage.queue) ?? FileManager.default.removeItem(at: Storage.queue)
+            UserDefaults.standard.set(place, forKey: "place")
+        }
+        let tracks = String(decoding: try JSONEncoder().encode([song]), as: UTF8.self)
+        try Data(#"{"queue":\#(tracks),"ordered":\#(tracks)}"#.utf8).write(to: Storage.queue)
+        UserDefaults.standard.set(Data(#"{"id":"import:restored","index":0,"time":42,"isShuffled":false,"repeats":"off"}"#.utf8), forKey: "place")
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        let player = Player(library: Library())
+        let info = try XCTUnwrap(MPNowPlayingInfoCenter.default().nowPlayingInfo)
+        XCTAssertEqual(info[MPMediaItemPropertyTitle] as? String, "Restored")
+        XCTAssertEqual(info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double, 42)
+        XCTAssertEqual(info[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
+        XCTAssertFalse(player.isOn)
+    }
+
     func testSyncedLyricsBeatAnExactPlainMatch() {
         let (plain, synced) = (Lyrics(text: "words"), Lyrics(text: "[00:01.00]words"))
         XCTAssertEqual(LRCLIB.better(plain, synced), synced)

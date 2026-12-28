@@ -138,14 +138,21 @@ extension View {
 
 private struct MusicImporter: ViewModifier {
     @Environment(Library.self) private var library
+    @State private var export: URL?
+    @State private var asks = false
     @Binding var isPresented: Bool
 
     func body(content: Content) -> some View {
         content.fileImporter(isPresented: $isPresented, allowedContentTypes: [.audio, .folder], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): Task { await library.importFiles(urls) }
+            case .success(let urls):
+                if urls.count == 1, Export.isIn(urls[0]) { (export, asks) = (urls[0], true) } else { Task { await library.importFiles(urls) } }
             case .failure(let error): library.notice = Notice("Couldn't import", error)
             }
         }
+        .alert("Import this export?", isPresented: $asks, presenting: export) { folder in
+            Button("Import") { Task { await library.restore(from: folder) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Adds the songs, playlists, history, play counts, favorites and corrections in \"\($0.lastPathComponent)\". Nothing you have now is removed.") }
     }
 }

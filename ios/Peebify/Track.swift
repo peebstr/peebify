@@ -88,6 +88,11 @@ struct Edit: Codable, Equatable {
     var disc, number: Int
     var coverID: String?
 
+    init(_ saved: Export.Correction, coverID: String?) {
+        (title, artist, album, albumArtist) = (saved.title, saved.artist, saved.album, saved.albumArtist)
+        (disc, number, self.coverID) = (saved.disc, saved.number, coverID)
+    }
+
     init(_ track: Track) {
         (title, artist, album, albumArtist) = (track.title, track.artist, track.album, track.albumArtist)
         (disc, number, coverID) = (track.disc, track.number, track.coverID)

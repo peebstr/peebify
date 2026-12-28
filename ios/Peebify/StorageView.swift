@@ -6,6 +6,7 @@ struct StorageView: View {
     @Environment(Player.self) private var player
     @State private var usage: Storage.Usage?
     @State private var deleting: String?
+    @State private var showsImporter = false
 
     var body: some View {
         List {
@@ -27,8 +28,12 @@ struct StorageView: View {
                     LabeledContent("Free on this iPhone", value: size(usage.free))
                 }
                 .listRowBackground(Color.white.opacity(0.08))
-                Section { ExportButton() } footer: {
-                    Text("Saves a folder with the songs that are only on this iPhone, your playlists, history, play counts, favorites and corrections. It has no passwords or server address. Peebify can import the songs again, but not the rest.")
+                Section {
+                    ExportButton()
+                    Button(library.importing == nil ? "Import an export" : "Importing…") { showsImporter = true }.tint(.blue)
+                        .disabled(library.importing != nil).musicImporter(isPresented: $showsImporter)
+                } footer: {
+                    Text("Saves a folder with the songs that are only on this iPhone, your playlists, history, play counts, favorites and corrections. It has no passwords or server address. Importing it adds what's missing and removes nothing.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 if !usage.songs.isEmpty {

@@ -48,7 +48,9 @@ You can download songs, albums, playlists, or everything by an artist, or import
 
 Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other. If you imported a song and also downloaded it from your server, the better one plays.
 
-Storage also has an export. You get a folder with the songs that are only on the phone, playlists as `.m3u8`, and `Peebify.json` with your playlists, history, play counts, favorites and corrections. Passwords, the server's address and Soulseek messages are left out. Peebify can import the songs again, but not the rest.
+Storage also has an export. You get a folder with the songs that are only on the phone, playlists as `.m3u8`, and `Peebify.json` with your playlists, history, play counts, favorites and corrections. Passwords, the server's address and Soulseek messages are left out.
+
+To import it, pick the same folder in Storage. Peebify adds what's missing and removes nothing, so you can do it twice. Connect your server first, because songs on the server are only named in the export. Songs that aren't found are skipped, and Peebify tells you how many.
 
 ## Lyrics
 

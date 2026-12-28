@@ -1036,6 +1036,92 @@ final class PeebifyTests: XCTestCase {
         }
     }
 
+    @MainActor func testAnExportCanBeImported() async throws {
+        let name = "Test-\(UUID().uuidString)", folder = Storage.imports.appending(path: name)
+        let files = [Storage.library, Storage.playlists, Storage.history, Storage.plays, Storage.edits]
+        let saved = files.map { ($0, try? Data(contentsOf: $0)) }, favorites = UserDefaults.standard.data(forKey: "favorites")
+        func clear() {
+            for file in files + [folder] { try? FileManager.default.removeItem(at: file) }
+            for key in ["favorites", "outbox"] { UserDefaults.standard.removeObject(forKey: key) }
+            // With a login left by another test, plays would also wait to be sent.
+            Server.forget()
+        }
+        defer {
+            clear()
+            for (file, data) in saved { try? data?.write(to: file) }
+            UserDefaults.standard.set(favorites, forKey: "favorites")
+        }
+        clear()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try flac(rate: 44100, bits: 16, samples: 44100, tags: ["TITLE=Only \(name)", "ARTIST=A", "ALBUM=B", "TRACKNUMBER=1"]).write(to: folder.appending(path: "only.flac"))
+        try FileManager.default.copyItem(at: noise(rate: 44100), to: folder.appending(path: "raw.wav"))
+        let remote = track("s1", title: "Server \(name)")
+        try JSONEncoder().encode([remote]).write(to: Storage.library)
+
+        let first = Library()
+        await first.rescan()
+        let only = "import:\(name)/only.flac", raw = "import:\(name)/raw.wav"
+        func song(_ library: Library, _ id: String) throws -> Track { try XCTUnwrap(library.tracks.first { $0.id == id }) }
+        var edit = Edit(try song(first, raw))
+        (edit.title, edit.artist) = ("Corrected", "Someone")
+        await first.edit(try song(first, raw), edit, cover: Data([1, 2]))
+        let list = first.playlists.create("Mix \(name)", [try song(first, only), remote, try song(first, raw)])
+        first.playlists.edit(list) { $0.comment = "Text" }
+        first.setCover(list, Data([3]))
+        first.toggleFavorite(try song(first, only))
+        first.played(try song(first, only), since: Date(timeIntervalSince1970: 1000.5))
+        first.played(remote, since: Date(timeIntervalSince1970: 2000))
+        let exported = try await first.export()
+        defer { try? FileManager.default.removeItem(at: exported.deletingLastPathComponent()) }
+        XCTAssertTrue(Export.isIn(exported))
+        XCTAssertFalse(Export.isIn(folder))
+
+        clear()
+        try JSONEncoder().encode([remote]).write(to: Storage.library)
+        let second = Library()
+        await second.rescan()
+        XCTAssertFalse(second.tracks.contains { $0.id == only })
+        for _ in 0..<2 {
+            await second.restore(from: exported)
+            XCTAssertNil(second.notice)
+            XCTAssertEqual(try song(second, only).title, "Only \(name)")
+            XCTAssertEqual([try song(second, raw).title, try song(second, raw).artist], ["Corrected", "Someone"])
+            XCTAssertEqual(try Data(contentsOf: Storage.artworkFile(try XCTUnwrap(song(second, raw).coverID))), Data([1, 2]))
+            let lists = second.playlists.all.filter { $0.name == "Mix \(name)" }
+            XCTAssertEqual(lists.map(\.songs), [[only, "s1", raw]])
+            XCTAssertEqual(lists.first?.comment, "Text")
+            XCTAssertEqual(try Data(contentsOf: Storage.artworkFile(try XCTUnwrap(lists.first?.shownCover))), Data([3]))
+            XCTAssertTrue(second.favorites.contains(only))
+            XCTAssertEqual(second.history.map(\.track.id), ["s1", only])
+            XCTAssertEqual(second.tracks(in: .mostPlayed).map(\.id), [only])
+        }
+
+        // What changed since stays, and what is missing comes back in its place.
+        let there = try XCTUnwrap(second.playlists.all.first { $0.name == "Mix \(name)" }).id
+        second.playlists.edit(there) { $0.songs = ["s1", "import:new"] }
+        await second.restore(from: exported)
+        XCTAssertEqual(second.playlists[there]?.songs, [only, "s1", raw, "import:new"])
+
+        try Data("[]".utf8).write(to: Storage.library)
+        let offline = Library()
+        await offline.rescan()
+        await offline.restore(from: exported)
+        XCTAssertEqual(offline.notice?.title, "Imported, but 1 song wasn't found")
+    }
+
+    func testAnExportFromAStrangerStaysInItsPlace() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder.appending(path: "Covers"), withIntermediateDirectories: true)
+        try Data([1]).write(to: folder.appending(path: "secret.jpg"))
+        try Data([2]).write(to: folder.appending(path: "Covers/edit-0a.jpg"))
+        XCTAssertNil(Export.cover("../secret", in: folder))
+        XCTAssertEqual(Export.cover("edit-0a", in: folder), Data([2]))
+        let old = #"{"playlists":[{"name":"P","songs":[]}],"history":[],"playCounts":[],"favorites":[],"corrections":[]}"#
+        try Data(old.utf8).write(to: folder.appending(path: Export.file))
+        XCTAssertEqual(try Export.read(from: folder).playlists.map(\.name), ["P"], "made by 0.7.0")
+    }
+
     @MainActor func testTheBetterCopyPlays() async throws {
         let name = "Test-\(UUID().uuidString)"
         let imported = Storage.imports.appending(path: name + ".flac"), downloaded = Storage.downloads.appending(path: name + ".flac")

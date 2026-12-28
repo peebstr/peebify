@@ -1,7 +1,7 @@
 import SwiftUI
 
-struct Export: Encodable, Sendable {
-    struct Song: Encodable, Sendable {
+struct Export: Codable, Sendable {
+    struct Song: Codable, Sendable {
         let title, artist, album: String
         let disc, number: Int
         let seconds: Double
@@ -13,10 +13,10 @@ struct Export: Encodable, Sendable {
         }
     }
 
-    struct List: Encodable, Sendable { let name: String, comment: String?, songs: [Song] }
-    struct Play: Encodable, Sendable { let song: Song, start: Date }
-    struct Count: Encodable, Sendable { let song: Song, plays: Int, last: Date? }
-    struct Correction: Encodable, Sendable { let file, title, artist, album, albumArtist: String, disc, number: Int, cover: String? }
+    struct List: Codable, Sendable { let name: String, comment: String?, songs: [Song], cover: String? }
+    struct Play: Codable, Sendable { let song: Song, start: Date }
+    struct Count: Codable, Sendable { let song: Song, plays: Int, last: Date? }
+    struct Correction: Codable, Sendable { let file, title, artist, album, albumArtist: String, disc, number: Int, cover: String? }
 
     static let file = "Peebify.json"
 
@@ -25,6 +25,24 @@ struct Export: Encodable, Sendable {
     var playCounts: [Count] = []
     var favorites: [Song] = []
     var corrections: [Correction] = []
+
+    static func isIn(_ folder: URL) -> Bool {
+        let isOpen = folder.startAccessingSecurityScopedResource()
+        defer { if isOpen { folder.stopAccessingSecurityScopedResource() } }
+        return FileManager.default.fileExists(atPath: folder.appending(path: file).path(percentEncoded: false))
+    }
+
+    static func read(from folder: URL) throws -> Export {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Export.self, from: Data(contentsOf: folder.appending(path: file)))
+    }
+
+    /// The file could be from anyone, and a cover's name becomes a path.
+    static func cover(_ id: String?, in folder: URL) -> Data? {
+        guard let id, id.wholeMatch(of: /[a-z]+-[0-9a-f]+/) != nil else { return nil }
+        return try? Data(contentsOf: folder.appending(path: "Covers/\(id).jpg"))
+    }
 
     /// The songs are links, so exporting many of them needs no room for a second copy.
     @concurrent func write(songs: [String], covers: [String], named name: String, from root: URL = Storage.imports) async throws -> URL {

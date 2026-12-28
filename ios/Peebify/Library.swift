@@ -480,7 +480,10 @@ final class Library {
         func song(_ track: Track) -> Export.Song { Export.Song(track, file: importedPath(track).flatMap { paths.contains($0) ? $0 : nil }) }
 
         var export = Export()
-        export.playlists = playlists.all.map { list in Export.List(name: list.name, comment: list.comment, songs: entries(list).map { song($0.track) }) }
+        export.playlists = playlists.all.map { list in
+            let cover: String? = if case .chosen(let id) = list.coverChange { id } else { nil }
+            return Export.List(name: list.name, comment: list.comment, songs: entries(list).map { song($0.track) }, cover: cover)
+        }
         export.history = history.map { .init(song: song($0.track), start: $0.start) }
         // The server has the others.
         export.playCounts = plays.songs.compactMap { id, plays in
@@ -495,6 +498,99 @@ final class Library {
             songs: paths.sorted(), covers: Array(Set(edits.values.compactMap(\.coverID) + chosen)).sorted(),
             named: "Peebify \(Date.now.formatted(.iso8601.year().month().day()))"
         )
+    }
+
+    /// Only adds, so a second time changes nothing.
+    func restore(from folder: URL) async {
+        let isOpen = folder.startAccessingSecurityScopedResource()
+        defer { if isOpen { folder.stopAccessingSecurityScopedResource() } }
+        do {
+            importing = (0, 0)
+            defer { importing = nil }
+            let export = try await Task.detached {
+                let export = try Export.read(from: folder)
+                // From inside the folder, so every song gets the path and the id it had.
+                let songs = (try? FileManager.default.contentsOfDirectory(at: folder.appending(path: "Songs"), includingPropertiesForKeys: nil)) ?? []
+                _ = try Importer.copy(songs) { done, total in Task { @MainActor in if self.importing != nil { self.importing = (done, total) } } }
+                return export
+            }.value
+            await rescan()
+            await correct(export.corrections, from: folder)
+            let missing = add(export, from: folder)
+            if missing > 0 {
+                notice = Notice(title: "Imported, but \(missing) \(missing == 1 ? "song wasn't" : "songs weren't") found", text: server == nil
+                    ? "They were on your server. Connect to it, then import the folder again to add them." : "They aren't in your library. If they come back, import the folder again to add them.")
+            } else { say("Import finished") }
+        } catch { notice = Notice("Couldn't import", error) }
+    }
+
+    private func correct(_ corrections: [Export.Correction], from folder: URL) async {
+        var isChanged = false
+        for saved in corrections where edits[saved.file] == nil && known[saved.file] != nil {
+            let new = Edit(saved, coverID: Export.cover(saved.cover, in: folder).flatMap(saveCover) ?? known[saved.file]?.track.coverID)
+            guard new.applied(to: known[saved.file]!.track) != known[saved.file]!.track else { continue }
+            edits[saved.file] = new
+            isChanged = true
+        }
+        guard isChanged else { return }
+        saveEdits()
+        merge()
+        await rescan(restoring: nil, isEditing: true)
+    }
+
+    private func add(_ export: Export, from folder: URL) -> Int {
+        func key(_ title: String, _ artist: String, _ album: String, _ disc: Int, _ number: Int) -> String {
+            [title, artist, album, "\(disc)", "\(number)"].joined(separator: "\u{1F}").lowercased()
+        }
+        let exact = Dictionary(tracks.map { (key($0.title, $0.artist, $0.album, $0.disc, $0.number), $0) }) { first, _ in first }
+        let loose = Dictionary(grouping: tracks) { Find.plain($0.title) + "\u{1F}" + Find.plain($0.artist) }
+        let ofCopy = Dictionary(copies.compactMap { id, copy in copy.importedPath.map { ($0, id) } }) { first, _ in first }
+        var missing: Set<String> = []
+        func track(_ song: Export.Song) -> Track? {
+            let id = song.file.map { ofCopy[$0] ?? "import:" + $0 }
+            let name = key(song.title, song.artist, song.album, song.disc, song.number)
+            let found = id.flatMap { byID[$0] } ?? exact[name]
+                ?? loose[Find.plain(song.title) + "\u{1F}" + Find.plain(song.artist)]?.first { abs($0.duration - song.seconds) <= 2 }
+            if found == nil { missing.insert(name) }
+            return found
+        }
+
+        let lists = export.playlists.map { ($0, $0.songs.compactMap(track)) }
+        changePlaylists { playlists in
+            for (list, songs) in lists {
+                if let old = playlists.all.first(where: { $0.name == list.name }) {
+                    playlists.edit(old.id) { playlist in
+                        var previous: String?
+                        for song in songs.map(\.id) {
+                            if !playlist.songs.contains(song) {
+                                playlist.songs.insert(song, at: previous.flatMap { playlist.songs.lastIndex(of: $0) }.map { $0 + 1 } ?? 0)
+                            }
+                            previous = song
+                        }
+                    }
+                } else {
+                    let id = playlists.create(list.name, songs)
+                    if let comment = list.comment, !comment.isEmpty { playlists.edit(id) { $0.comment = comment } }
+                    if let cover = Export.cover(list.cover, in: folder).flatMap(saveCover) { playlists.changeCover(id, .chosen(cover)) }
+                }
+            }
+        }
+        for song in export.favorites.compactMap(track) where !favorites.contains(song.id) { toggleFavorite(song) }
+
+        var counts = plays
+        for saved in export.playCounts {
+            // The server counts its own.
+            guard let song = track(saved.song), Track.isImported(song.id) else { continue }
+            let now = counts.songs[song.id]
+            counts.songs[song.id] = Plays(count: max(now?.count ?? 0, saved.plays), last: [now?.last, saved.last].compactMap { $0 }.max())
+        }
+        plays = counts
+
+        func mark(_ id: String, _ start: Date) -> String { "\(id) \(Int(start.timeIntervalSince1970))" }
+        let heard = Set(history.map { mark($0.track.id, $0.start) })
+        let older = export.history.compactMap { play in track(play.song).map { Played(track: $0, start: play.start) } }.filter { !heard.contains(mark($0.track.id, $0.start)) }
+        if !older.isEmpty { saveHistory(Array((history + older).sorted { $0.start > $1.start }.prefix(500))) }
+        return missing.count
     }
 
     func indexTitles() async {

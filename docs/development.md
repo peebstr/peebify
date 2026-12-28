@@ -12,7 +12,7 @@ ios/build-ipa.sh
 
 The result is `ios/build/Peebify.ipa`.
 
-Pushing a change in `ios/` to `main` builds the IPA and publishes it as a release. The last number of the version goes up by one each time. To pick the version yourself, end a commit message with a line of its own:
+Pushing a change in `ios/` to `main` runs the tests, builds the IPA and publishes it as a release. Put `[skip ci]` in the last commit message to push without one. The last number of the version goes up by one each time. To pick the version yourself, end a commit message with a line of its own:
 
 ```
 Version: 0.4.0
@@ -26,6 +26,6 @@ You can also run the workflow by hand and type a version. It has to be 0.x.x and
 ios/test.sh <simulator name> -only-testing:PeebifyTests
 ```
 
-The script downloads Navidrome, runs two temporary servers on this Mac for the playlist tests, and deletes them afterwards. It needs a Mac with Apple silicon. If you run the tests in Xcode, the playlist sync tests are skipped.
+The script downloads Navidrome, runs two temporary servers on this Mac for the tests that need one, and deletes them afterwards. It needs a Mac with Apple silicon. If you run the tests in Xcode, those are skipped.
 
 The UI tests need a real server. They are skipped unless you set `TEST_RUNNER_PEEBIFY_SERVER`, `TEST_RUNNER_PEEBIFY_USER` and `TEST_RUNNER_PEEBIFY_PASSWORD`.

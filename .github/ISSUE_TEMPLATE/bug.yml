@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in Peebify doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out passwords, your server's address and other people's usernames. Check your screenshots for them too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: How can I make it happen?
+      placeholder: |
+        1. Play a song that isn't downloaded
+        2. Lock the phone for 5 minutes
+        3. Press play
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Peebify version
+      placeholder: 0.6.0
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: iPhone and iOS version
+      placeholder: iPhone 15 Pro, iOS 27.3
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server and its version
+      placeholder: Navidrome 0.66.0, or none
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      options: [Wi-Fi, Mobile data, VPN on Wi-Fi, VPN on mobile data, It happens on all of them, Offline]
+  - type: input
+    id: format
+    attributes:
+      label: Song format
+      description: Tap the quality in the player to see it. Is the song downloaded, imported or streamed?
+      placeholder: FLAC, 24-bit, 96 kHz, streamed
+  - type: textarea
+    id: log
+    attributes:
+      label: Connection log
+      description: Only for Soulseek problems. It's in Settings, Soulseek, Connection log, and has no names or addresses in it.

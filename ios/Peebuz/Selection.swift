@@ -52,7 +52,7 @@ private struct SelectionBar: View {
         let tracks = selection.tracks
         HStack(spacing: 4) {
             Button("Stop selecting", systemImage: "xmark", action: stop).labelStyle(.iconOnly).buttonStyle(.icon)
-            Text("\(tracks.count) selected").font(.mono(.footnote)).lineLimit(1).minimumScaleFactor(0.7)
+            Text("\(tracks.count) selected").contentTransition(.numericText()).animation(.snappy, value: tracks.count).font(.mono(.footnote)).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 4)
             Button { isAdding = true } label: {
                 Text("Add to playlist").font(.mono(.footnote, .bold)).foregroundStyle(.black).lineLimit(1)

@@ -2,7 +2,7 @@ import AVFoundation
 import Combine
 import MediaPlayer
 import Observation
-import UIKit
+import SwiftUI
 
 @MainActor @Observable
 final class Player {
@@ -196,10 +196,12 @@ final class Player {
     /// Takes upcoming songs out, and offers them back.
     func dequeue(_ positions: IndexSet) {
         let removed = positions.filter { queue.indices.contains($0) && $0 != index }.map { ($0, queue[$0]) }
-        remove(at: positions)
+        withAnimation { remove(at: positions) }
         library.say(removed.count == 1 ? "Removed from queue" : "Removed \(removed.count) songs from queue") { [weak self] in
             guard let self else { return }
-            for (position, track) in removed { queue.insert(track, at: min(max(position, index + 1), queue.count)) }
+            var whole = queue
+            for (position, track) in removed { whole.insert(track, at: min(max(position, index + 1), whole.count)) }
+            withAnimation { self.queue = whole }
             // shortcut: while shuffled they go to the end of the unshuffled order, keep their old places if anyone notices.
             if isShuffled { ordered += removed.map(\.1) } else { ordered = queue }
             queueChanged()
@@ -229,6 +231,12 @@ final class Player {
         queue.replaceSubrange((index + 1)..., with: rest)
         if !isShuffled { ordered = queue }
         queueChanged()
+    }
+
+    func moveToTop(_ position: Int) {
+        guard position > index + 1, queue.indices.contains(position) else { return }
+        withAnimation { moveUpcoming(from: [position - index - 1], to: 0) }
+        library.say("Plays next")
     }
 
     private func queueChanged() {

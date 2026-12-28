@@ -23,6 +23,7 @@ struct PlaylistList: View {
             .plainRow()
         }
         .songList()
+        .animation(.default, value: library.playlists.all.map(\.id))
         .alert("New playlist", isPresented: $isNaming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -79,6 +80,7 @@ struct FavoritesView: View {
             TrackRows(tracks: shown)
         }
         .songList()
+        .animation(.default, value: library.favorites.count)
         .selecting(selection, from: shown)
         .overlay {
             if library.favoriteTracks.isEmpty {
@@ -130,9 +132,9 @@ struct PlaylistView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .plainRow()
-                ForEach(Array(entries.enumerated()), id: \.offset) { position, entry in
-                    let removal = playlist.isReadOnly ? nil : Removal(title: "Remove from playlist") { remove([entry.index]) }
-                    TrackButton(track: entry.track, removal: removal) { player.play(tracks, at: position) }
+                ForEach(Listed.all(tracks)) { row in
+                    let removal = playlist.isReadOnly ? nil : Removal(title: "Remove from playlist") { remove([entries[row.position].index]) }
+                    TrackButton(track: row.track, removal: removal) { player.play(tracks, at: row.position) }
                         .swipeActions(edge: .trailing) {
                             // Rows with their own swipe actions lose the built-in delete.
                             if let removal, !selection.isOn { Button("Remove", systemImage: "minus.circle", role: .destructive, action: removal.action).tint(.red) }
@@ -177,9 +179,9 @@ struct PlaylistView: View {
     private func remove(_ places: [Int]) {
         guard let songs = library.playlists[id]?.songs else { return }
         let removed = places.sorted().filter(songs.indices.contains).map { ($0, songs[$0]) }
-        change { $0.songs.remove(atOffsets: IndexSet(removed.map(\.0))) }
+        withAnimation { change { $0.songs.remove(atOffsets: IndexSet(removed.map(\.0))) } }
         library.say(removed.count == 1 ? "Removed from playlist" : "Removed \(removed.count) songs from playlist") { [library, id] in
-            library.changePlaylists { $0.edit(id) { for (place, song) in removed { $0.songs.insert(song, at: min(place, $0.songs.count)) } } }
+            withAnimation { library.changePlaylists { $0.edit(id) { for (place, song) in removed { $0.songs.insert(song, at: min(place, $0.songs.count)) } } } }
         }
     }
 }

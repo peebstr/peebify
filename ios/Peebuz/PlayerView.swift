@@ -16,14 +16,17 @@ struct MiniPlayer: View {
                         Text(player.current?.artist ?? "").font(.mono(.caption2)).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
+                    .contentTransition(.opacity)
                     Spacer(minLength: 0)
                 }
                 .contentShape(.rect)
+                .animation(.easeInOut(duration: 0.25), value: player.current?.id)
             }
             .accessibilityIdentifier("mini player")
             .accessibilityHint("Opens the player")
             Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") { player.toggle() }
                 .buttonStyle(.icon)
+                .contentTransition(.symbolEffect(.replace))
             // Collapsed, there's only room for the title.
             if placement != .inline {
                 Button("Next", systemImage: "forward.fill") { player.next() }.buttonStyle(.icon)
@@ -126,6 +129,8 @@ struct PlayerView: View {
                     .accessibilityHint("Opens the artist")
                 }
                 .lineLimit(1)
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.25), value: player.current?.id)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let track = player.current {
                     let isFavorite = library.favorites.contains(track.id)
@@ -172,9 +177,9 @@ struct PlayerView: View {
             } else if player.isReconnecting {
                 Text("Reconnecting…").foregroundStyle(.white.opacity(0.65))
             } else if let track = player.current.map(library.asPlayed) {
-                Button { showsBitRate.toggle() } label: {
+                Button { withAnimation(.snappy) { showsBitRate.toggle() } } label: {
                     Text(track.quality + (showsBitRate && track.bitRate > 0 ? " · \(track.bitRate) kbps" : ""))
-                        .font(.mono(.footnote, .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                        .font(.mono(.footnote, .bold)).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.opacity)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
                         .frame(minHeight: 44).contentShape(.rect)
@@ -210,6 +215,8 @@ struct PlayerView: View {
                             .font(.mono(.title)).foregroundStyle(.black).contentTransition(.symbolEffect(.replace))
                     }
                 }
+                // Most loads are over before the wheel is needed.
+                .animation(.easeInOut(duration: 0.2).delay(player.isBuffering || player.isReconnecting ? 0.3 : 0), value: player.isBuffering || player.isReconnecting)
                 .frame(width: 72, height: 72)
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
@@ -224,6 +231,8 @@ struct PlayerView: View {
             .font(.mono(.title3, .bold))
             .buttonStyle(.icon)
             .foregroundStyle(isOn ? Style.brightAccent : .white.opacity(0.45))
+            .contentTransition(.symbolEffect(.replace))
+            .animation(.easeOut(duration: 0.2), value: value)
             .accessibilityValue(value)
             .sensoryFeedback(.selection, trigger: value)
     }
@@ -341,13 +350,14 @@ private struct QueueView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
                 switch page {
                 case .queue: queue
                 case .history: HistoryList()
                 }
             }
             .songList()
+            .animation(.easeInOut(duration: 0.2), value: page)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -366,16 +376,17 @@ private struct QueueView: View {
     private var queue: some View {
         List {
             if let current = player.current {
-                Section { TrackRow(track: current).trackMenu(current).plainRow() } header: { Text("Playing").font(.mono(.footnote, .bold)) }
+                Section { TrackRow(track: current).trackMenu(current, queued: Queued()).plainRow() } header: { Text("Playing").font(.mono(.footnote, .bold)) }
             }
             let start = player.index + 1
             Section {
                 if start >= player.queue.count { Text("Nothing").foregroundStyle(.secondary).plainRow() }
-                ForEach(Array(player.queue.enumerated().dropFirst(start)), id: \.offset) { position, track in
+                ForEach(Listed.all(player.queue).dropFirst(start)) { row in
+                    let (position, track) = (row.position, row.track)
                     Button { player.jump(to: position) } label: { TrackRow(track: track) }
                         // On the list it would turn off the swipes.
                         .buttonStyle(.row)
-                        .trackMenu(track, removal: Removal(title: "Remove from queue") { player.dequeue([position]) })
+                        .trackMenu(track, queued: Queued(toTop: position > start ? { player.moveToTop(position) } : nil), removal: Removal(title: "Remove from queue") { player.dequeue([position]) })
                         .swipeActions(edge: .trailing) {
                             Button("Remove", systemImage: "minus.circle", role: .destructive) { player.dequeue([position]) }.tint(.red)
                         }
@@ -396,6 +407,9 @@ private struct QueueView: View {
                 .font(.mono(.footnote, .bold))
             }
         }
+        // The next song leaves the list when it starts.
+        .animation(.default, value: player.index)
+        .animation(.default, value: player.isShuffled)
     }
 }
 

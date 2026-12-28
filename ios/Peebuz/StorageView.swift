@@ -77,12 +77,13 @@ struct StorageView: View {
     private func size(_ bytes: Int) -> String { bytes.formatted(.byteCount(style: .file)) }
 
     private func measure() async {
-        usage = await Storage.usage((library.tracks + library.duplicates.map(\.copy)).compactMap { track in library.localFile(track).map { (track, $0) } })
+        let measured = await Storage.usage((library.tracks + library.duplicates.map(\.copy)).compactMap { track in library.localFile(track).map { (track, $0) } })
+        withAnimation { usage = measured }
     }
 
     private func delete(_ song: Storage.Usage.Song) {
         library.deleteFromPhone(song.track)
-        usage?.songs.removeAll { $0.id == song.id }
+        withAnimation { usage?.songs.removeAll { $0.id == song.id } }
         Task {
             await library.rescan()
             soulseek.checkFiles()

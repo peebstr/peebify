@@ -2,15 +2,16 @@ import SwiftUI
 
 struct Cover: View {
     @Environment(Library.self) private var library
-    @State private var image: UIImage?
+    /// With its id, or a row that changes songs would show the old cover until the new one loads.
+    @State private var loaded: (id: String, image: UIImage)?
     let id: String?
     let points: CGFloat
 
     var body: some View {
         Rectangle().fill(.white.opacity(0.08))
             .overlay {
-                if let image = image ?? Artwork.ready(id, points: points) {
-                    Image(uiImage: image).resizable().scaledToFill()
+                if let id, let image = loaded?.id == id ? loaded?.image : Artwork.ready(id, points: points) {
+                    Image(uiImage: image).resizable().scaledToFill().id(id).transition(.opacity)
                 } else {
                     Image(systemName: "music.note").foregroundStyle(.tertiary)
                 }
@@ -18,8 +19,9 @@ struct Cover: View {
             .clipped()
             .accessibilityHidden(true)
             .task(id: "\(id ?? "")|\(library.isOnline)") {
-                let loaded = await Artwork.image(id, points: points, server: library.server)
-                if !Task.isCancelled { image = loaded }
+                let wasReady = Artwork.ready(id, points: points) != nil
+                guard let id, let image = await Artwork.image(id, points: points, server: library.server), !Task.isCancelled else { return }
+                withAnimation(wasReady ? nil : .easeOut(duration: 0.2)) { loaded = (id, image) }
             }
     }
 }
@@ -98,6 +100,7 @@ private struct DownloadProgress: View {
             } else if done > 0 {
                 Circle().stroke(.white.opacity(0.25), lineWidth: 2)
                     .overlay { Circle().trim(from: 0, to: done).stroke(.white, style: .init(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90)) }
+                    .animation(.linear(duration: 0.25), value: done)
                     .padding(1)
             } else {
                 ProgressView().controlSize(size < 16 ? .mini : .small)
@@ -139,6 +142,7 @@ struct TrackRow: View {
                 let isPicked = selection.contains(track)
                 Image(systemName: isPicked ? "checkmark.circle.fill" : "circle").font(.mono(.title3))
                     .foregroundStyle(isPicked ? AnyShapeStyle(Style.accent) : AnyShapeStyle(.secondary))
+                    .contentTransition(.symbolEffect(.replace))
                     .accessibilityLabel(isPicked ? "Selected" : "Not selected")
             }
             if usual == nil {
@@ -177,6 +181,22 @@ struct TrackRow: View {
                 Text(Track.clock(track.duration)).font(.mono(.footnote)).foregroundStyle(.secondary)
             }
             if isCurrent { PlayingIcon() }
+        }
+    }
+}
+
+/// A song's place in a list you can reorder. The id stays with the song, or iOS would redraw the rows in place instead of moving them.
+struct Listed: Identifiable {
+    let id: String
+    let position: Int
+    let track: Track
+
+    /// shortcut: copies of a song are told apart by their order, so moving one past another swaps them. Give entries ids of their own if that shows.
+    static func all(_ tracks: [Track]) -> [Listed] {
+        var seen: [String: Int] = [:]
+        return tracks.enumerated().map { position, track in
+            seen[track.id, default: 0] += 1
+            return Listed(id: "\(track.id)#\(seen[track.id]!)", position: position, track: track)
         }
     }
 }

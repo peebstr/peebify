@@ -24,7 +24,8 @@ struct LibraryView: View {
     }
 
     private var content: some View {
-        Group {
+        // A group would hand the fade to each section, which only sees itself.
+        ZStack {
             switch section {
             case .albums: ScrollView { AlbumGrid(albums: library.filteredAlbums(by: order)).padding() }
             case .artists: ArtistList(albums: library.filteredAlbums())
@@ -32,6 +33,9 @@ struct LibraryView: View {
             case .playlists: PlaylistList()
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: section)
+        .animation(.default, value: order)
+        .animation(.default, value: library.filter)
         .onChange(of: section) { selection.stop() }
         .refreshable { await library.refresh(force: true) }
         .overlay {
@@ -50,6 +54,8 @@ struct LibraryView: View {
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
+            .animation(.default, value: library.filter)
+            .animation(.default, value: library.isOnline)
         }
     }
 
@@ -102,11 +108,13 @@ private struct SongList: View {
         .selecting(selection, from: shown.tracks)
         .task(id: Request(tracks: tracks, order: order)) {
             let sorted = await Self.sort(tracks, by: order)
-            if !Task.isCancelled { shown = sorted }
+            guard !Task.isCancelled else { return }
+            // shortcut: big libraries change at once, animate them too if iOS gets fast enough at comparing long lists.
+            withAnimation(shown.tracks.isEmpty || sorted.tracks.count > 1000 ? nil : .default) { shown = sorted }
         }
     }
 
-    @concurrent private static func sort(_ tracks: [Track], by order: Order) async -> ([Track], [Order.Part]) { order.parts(tracks) }
+    @concurrent private static func sort(_ tracks: [Track], by order: Order) async -> (tracks: [Track], parts: [Order.Part]) { order.parts(tracks) }
 }
 
 private struct ArtistList: View {

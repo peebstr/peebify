@@ -75,7 +75,7 @@ struct LyricsView: View {
                 return
             }
             guard !Task.isCancelled else { return }
-            phase = .found(lyrics)
+            withAnimation(.easeInOut(duration: 0.25)) { phase = .found(lyrics) }
             while lyrics.isSynced, !Task.isCancelled {
                 let now = lyrics.index(at: player.time + 0.15)
                 if now != active { active = now }

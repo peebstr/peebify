@@ -171,9 +171,15 @@ struct Removal {
 }
 
 extension View {
-    func trackMenu(_ track: Track, isInAlbum: Bool = false, removal: Removal? = nil) -> some View {
-        modifier(TrackMenu(track: track, isInAlbum: isInAlbum, removal: removal))
+    func trackMenu(_ track: Track, isInAlbum: Bool = false, queued: Queued? = nil, removal: Removal? = nil) -> some View {
+        modifier(TrackMenu(track: track, isInAlbum: isInAlbum, queued: queued, removal: removal))
     }
+}
+
+/// For songs already in the queue, which can only move there.
+struct Queued {
+    /// Not there for the song that's playing or already next.
+    var toTop: (() -> Void)?
 }
 
 private struct TrackMenu: ViewModifier {
@@ -185,12 +191,15 @@ private struct TrackMenu: ViewModifier {
     @State private var isAdding = false
     let track: Track
     let isInAlbum: Bool
+    let queued: Queued?
     let removal: Removal?
 
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .leading) {
-                if !isSelecting, library.isPlayable(track) {
+                if let queued {
+                    if let toTop = queued.toTop { Button("Move to top", systemImage: "arrow.up.to.line", action: toTop).tint(.indigo) }
+                } else if !isSelecting, library.isPlayable(track) {
                     Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }.tint(.blue)
                     Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }.tint(.indigo)
                 }
@@ -206,8 +215,12 @@ private struct TrackMenu: ViewModifier {
     @ViewBuilder private var items: some View {
         let isFavorite = library.favorites.contains(track.id)
         ControlGroup {
-            Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }.disabled(!library.isPlayable(track))
-            Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }.disabled(!library.isPlayable(track))
+            if let queued {
+                if let toTop = queued.toTop { Button("Move to top", systemImage: "arrow.up.to.line", action: toTop) }
+            } else {
+                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }.disabled(!library.isPlayable(track))
+                Button("Add to queue", systemImage: "text.append") { player.playLast([track]) }.disabled(!library.isPlayable(track))
+            }
             Button("Favorite", systemImage: isFavorite ? "heart.fill" : "heart") { library.toggleFavorite(track) }
                 .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
         }

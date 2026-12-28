@@ -74,6 +74,8 @@ struct SoulseekView: View {
                 case .downloads: downloads
                 }
             }
+            .animation(.easeInOut(duration: 0.2), value: page)
+            .animation(.default, value: soulseek.downloads.map(\.id))
             .padding()
         }
         .scrollDismissesKeyboard(.immediately)

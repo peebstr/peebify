@@ -335,6 +335,13 @@ final class PeebuzTests: XCTestCase {
         player.toggle()
     }
 
+    func testRowsKeepTheirIDWhenMoved() {
+        func ids(_ names: [String]) -> [String] { Listed.all(names.map { song($0, $0) }).map(\.id) }
+        XCTAssertEqual(Set(ids(["a", "b", "a", "c"])), Set(ids(["c", "a", "b", "a"])))
+        XCTAssertEqual(Set(ids(["a", "a", "a"])).count, 3)
+        XCTAssertEqual(ids(["b", "a"]), ids(["a", "b"]).reversed())
+    }
+
     @MainActor func testUndoPutsSongsBackInTheQueue() async throws {
         let name = "undo-\(UUID().uuidString).wav"
         let file = Storage.imports.appending(path: name)
@@ -347,6 +354,11 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(player.queue.dropFirst().map(\.id), ["b"])
         library.toast?.undo?()
         XCTAssertEqual(player.queue.dropFirst().map(\.id), ["a", "b", "c"])
+        player.moveToTop(3)
+        XCTAssertEqual(player.queue.dropFirst().map(\.id), ["c", "a", "b"])
+        player.moveToTop(1)
+        XCTAssertEqual(player.queue.dropFirst().map(\.id), ["c", "a", "b"])
+        player.dequeue([1])
         player.play([player.queue[0]], bySiri: true)
         XCTAssertNil(library.toast, "Undo is for the old queue")
         player.toggle()

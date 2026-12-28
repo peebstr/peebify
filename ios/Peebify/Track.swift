@@ -72,6 +72,12 @@ struct Track: Codable, Hashable, Identifiable {
         (Double(hertz) / 1000).formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US_POSIX")))
     }
 
+    /// The same file can have slightly different bit rates here and on the server.
+    func isBetter(than other: Track) -> Bool {
+        guard bitDepth > 0 || other.bitDepth > 0 else { return Double(bitRate) > Double(other.bitRate) * 1.1 }
+        return (bitDepth, sampleRate) > (other.bitDepth, other.sampleRate)
+    }
+
     var matchKey: String {
         [albumArtist, album, title, "\(disc)", "\(number)"].joined(separator: "\u{1F}").lowercased()
     }

@@ -296,7 +296,7 @@ struct DownloadButton: View {
     }
 
     @ViewBuilder private var button: some View {
-        let missing = tracks.filter { library.localFile($0) == nil }
+        let missing = tracks.filter(library.needsDownload)
         if missing.contains(where: library.downloads.isActive) {
             Button { confirmsStop = true } label: { DownloadProgress(tracks: tracks, size: 20) }
                 .accessibilityHint("Stops the download")

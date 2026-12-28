@@ -82,19 +82,26 @@ final class Library {
     }
 
     func localFile(_ track: Track) -> URL? {
-        if let path = importedPath(track) {
-            let file = Storage.imports.appending(path: path)
-            return known[path] != nil || FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) ? file : nil
-        }
-        return downloads.file(track)
+        if importedPath(track) == nil || isBetterOnServer(track), let file = downloads.file(track) { return file }
+        return importedFile(track) ?? downloads.file(track)
+    }
+
+    private func isBetterOnServer(_ track: Track) -> Bool { copies[track.id].map(track.isBetter) ?? false }
+
+    func needsDownload(_ track: Track) -> Bool {
+        !Track.isImported(track.id) && downloads.file(track) == nil && (localFile(track) == nil || isBetterOnServer(track))
     }
 
     private func importedPath(_ track: Track) -> String? { track.importedPath ?? copies[track.id]?.importedPath }
 
-    func importedFile(_ track: Track) -> URL? { importedPath(track) == nil ? nil : localFile(track) }
+    func importedFile(_ track: Track) -> URL? {
+        guard let path = importedPath(track) else { return nil }
+        let file = Storage.imports.appending(path: path)
+        return known[path] != nil || FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) ? file : nil
+    }
 
     func asPlayed(_ track: Track) -> Track {
-        guard let copy = copies[track.id] else { return track }
+        guard let copy = copies[track.id], !isBetterOnServer(track) || downloads.file(track) == nil else { return track }
         var played = track
         (played.format, played.bitDepth, played.sampleRate, played.bitRate) = (copy.format, copy.bitDepth, copy.sampleRate, copy.bitRate)
         return played

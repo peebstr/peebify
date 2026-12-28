@@ -747,6 +747,54 @@ final class PeebifyTests: XCTestCase {
         XCTAssertNotNil(reopened.notice)
     }
 
+    @MainActor func testTheBetterCopyPlays() async throws {
+        let name = "Test-\(UUID().uuidString)"
+        let imported = Storage.imports.appending(path: name + ".flac"), downloaded = Storage.downloads.appending(path: name + ".flac")
+        let saved = try? Data(contentsOf: Storage.library)
+        defer {
+            try? saved?.write(to: Storage.library) ?? FileManager.default.removeItem(at: Storage.library)
+            for file in [imported, downloaded] { try? FileManager.default.removeItem(at: file) }
+        }
+        func open(serverBits: Int, isDownloaded: Bool) async throws -> (library: Library, song: Track) {
+            try flac(rate: 44100, bits: 16, samples: 44100, tags: ["TITLE=\(name)", "ARTIST=A", "ALBUM=B", "TRACKNUMBER=1"]).write(to: imported)
+            var song = track(name, title: name)
+            (song.bitDepth, song.sampleRate, song.bitRate) = (serverBits, 44100, 900)
+            try JSONEncoder().encode([song]).write(to: Storage.library)
+            if isDownloaded { try Data([1]).write(to: downloaded) } else { try? FileManager.default.removeItem(at: downloaded) }
+            let library = Library()
+            await library.rescan()
+            XCTAssertEqual(library.tracks.filter { $0.title == name }.map(\.id), [name])
+            return (library, song)
+        }
+        var (library, song) = try await open(serverBits: 24, isDownloaded: false)
+        XCTAssertEqual(library.localFile(song), imported, "a copy on the phone beats streaming")
+        XCTAssertEqual(library.asPlayed(song).bitDepth, 16)
+        XCTAssertTrue(library.needsDownload(song))
+
+        for bits in [16, 8] {
+            (library, song) = try await open(serverBits: bits, isDownloaded: true)
+            XCTAssertEqual(library.localFile(song), imported)
+            XCTAssertFalse(library.needsDownload(song))
+        }
+
+        (library, song) = try await open(serverBits: 24, isDownloaded: true)
+        XCTAssertEqual(library.localFile(song), downloaded)
+        XCTAssertEqual(library.importedFile(song), imported, "editing and sharing are about the import")
+        XCTAssertEqual(library.asPlayed(song).bitDepth, 24)
+        XCTAssertFalse(library.needsDownload(song))
+        library.deleteFromPhone(song)
+        XCTAssertFalse([imported, downloaded].contains { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) })
+
+        var (mp3, other) = (track("1"), track("2"))
+        (mp3.bitRate, other.bitRate) = (320, 315)
+        XCTAssertFalse(mp3.isBetter(than: other))
+        other.bitRate = 128
+        XCTAssertTrue(mp3.isBetter(than: other))
+        other.bitDepth = 16
+        XCTAssertFalse(mp3.isBetter(than: other))
+        XCTAssertTrue(other.isBetter(than: mp3))
+    }
+
     func testClearsOnlyItsOwnTemporaryFiles() throws {
         let other = FileManager.default.temporaryDirectory.appending(path: "Other-\(UUID().uuidString)")
         let files = [Storage.temporary("flac"), FileManager.default.temporaryDirectory.appending(path: "CFNetworkDownload_\(UUID().uuidString).tmp"), other]

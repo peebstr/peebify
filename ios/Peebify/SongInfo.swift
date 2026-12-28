@@ -42,7 +42,7 @@ struct SongInfo: View {
                     row("Sample rate", played.sampleRate > 0 ? Track.kHz(played.sampleRate) : nil)
                     row("Bit rate", played.bitRate > 0 ? "\(played.bitRate) kbps" : nil)
                     row("Size", file.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }?.formatted(.byteCount(style: .file)))
-                    row("Stored on", file == nil ? "Server" : library.importedFile(track) == nil ? "Server and iPhone" : "iPhone")
+                    row("Stored on", file == nil ? "Server" : library.importedFile(track) == file ? "iPhone" : "Server and iPhone")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 if played.bitDepth > 0, file != nil || library.server != nil {

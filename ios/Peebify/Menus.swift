@@ -87,7 +87,7 @@ private struct SubjectItems: View {
             if case .album(let album) = subject { Button("Go to artist", systemImage: "person") { router.open(album.artist) } }
         }
         Section {
-            let missing = tracks.filter { library.localFile($0) == nil && !library.downloads.isActive($0) }
+            let missing = tracks.filter { library.needsDownload($0) && !library.downloads.isActive($0) }
             if !missing.isEmpty, let server = library.server, library.isOnline {
                 Button("Download", systemImage: "arrow.down") { library.downloads.start(missing, from: server) }
             }
@@ -228,7 +228,7 @@ private struct TrackMenu: ViewModifier {
         Section {
             if library.downloads.isActive(track) {
                 Button("Stop download", systemImage: "stop.circle") { library.downloads.cancel([track]) }
-            } else if library.localFile(track) == nil, library.isOnline, let server = library.server {
+            } else if library.needsDownload(track), library.isOnline, let server = library.server {
                 Button("Download", systemImage: "arrow.down") { library.downloads.start([track], from: server) }
             }
             Button("Song info", systemImage: "info.circle") { showsInfo = true }

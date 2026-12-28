@@ -30,7 +30,7 @@ Playlists sync with Navidrome, and you can change them while the server is off. 
 
 You can download songs, albums, playlists, or everything by an artist, or import your own files from the Files app. Downloads from your server wait for Wi-Fi unless you allow mobile data, and Peebify asks the first time.
 
-Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other.
+Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other. If you imported a song and also downloaded it from your server, the better one plays.
 
 ## Lyrics
 

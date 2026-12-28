@@ -70,7 +70,7 @@ private struct SelectionBar: View {
                         library.say("Added to favorites")
                         stop()
                     }
-                    let missing = tracks.filter { library.localFile($0) == nil && !library.downloads.isActive($0) }
+                    let missing = tracks.filter { library.needsDownload($0) && !library.downloads.isActive($0) }
                     if !missing.isEmpty, library.isOnline, let server = library.server {
                         Button("Download", systemImage: "arrow.down") { library.downloads.start(missing, from: server); stop() }
                     }

@@ -582,6 +582,43 @@ final class PeebifyTests: XCTestCase {
         do { _ = try await Inspector.check(broken); XCTFail("read a broken file") } catch {}
     }
 
+    func testQualityCheckHearsBothChannels() async throws {
+        func stereo(_ left: URL?, _ right: URL) throws -> URL {
+            let files = try [left, right].map { try $0.map { try AVAudioFile(forReading: $0) } }
+            let source = try XCTUnwrap(files[1]), rate = source.fileFormat.sampleRate
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+            let both = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(source.length)))
+            both.frameLength = both.frameCapacity
+            for (channel, file) in files.enumerated() {
+                let samples = both.floatChannelData![channel]
+                guard let file, let one = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: both.frameCapacity) else {
+                    for index in 0..<Int(both.frameLength) { samples[index] = 0 }
+                    continue
+                }
+                try file.read(into: one)
+                samples.update(from: one.floatChannelData![0], count: Int(one.frameLength))
+            }
+            let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".wav")
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 24]
+            try AVAudioFile(forWriting: url, settings: settings).write(from: both)
+            addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+            return url
+        }
+        func isLossy(_ url: URL) async throws -> Bool { if case .lossy = try await Inspector.check(url) { true } else { false } }
+        let normal = try await Inspector.check(stereo(noise(rate: 44100), noise(rate: 44100)))
+        XCTAssertEqual(normal, .fine)
+        let fake = try await isLossy(stereo(noise(rate: 44100, through: 32000), noise(rate: 44100, through: 32000)))
+        XCTAssertTrue(fake)
+        let fakeBesideSilence = try await isLossy(stereo(nil, noise(rate: 44100, through: 32000)))
+        XCTAssertTrue(fakeBesideSilence, "the silent left channel hid it")
+        let normalBesideSilence = try await Inspector.check(stereo(nil, noise(rate: 44100)))
+        XCTAssertEqual(normalBesideSilence, .fine)
+        let padded = try await Inspector.check(stereo(noise(rate: 44100, bits: 16), noise(rate: 44100, bits: 16)))
+        XCTAssertEqual(padded, .padded)
+        let halfPadded = try await Inspector.check(stereo(noise(rate: 44100, bits: 16), noise(rate: 44100)))
+        XCTAssertEqual(halfPadded, .fine, "the right channel really has 24 bits")
+    }
+
     func testReadsMusicBrainzMatches() throws {
         let json = """
         {"recordings": [

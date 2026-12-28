@@ -34,8 +34,9 @@ enum Inspector {
         defer { vDSP_DFT_DestroySetupD(setup) }
 
         let half = size / 2
+        let channels = Int(file.processingFormat.channelCount)
         let window = vDSP.window(ofType: Double.self, usingSequence: .hanningDenormalized, count: size, isHalfWindow: false)
-        var power = [Double](repeating: 0, count: half)
+        var power = [[Double]](repeating: [Double](repeating: 0, count: half), count: channels)
         var usedBits: Int32 = 0
         var (even, odd) = ([Double](repeating: 0, count: half), [Double](repeating: 0, count: half))
         var (real, imaginary) = (even, odd)
@@ -46,23 +47,29 @@ enum Inspector {
             try Task.checkCancellation()
             try file.read(into: buffer, frameCount: AVAudioFrameCount(size))
             guard buffer.frameLength == size else { break }
-            guard index % step == 0, let samples = buffer.int32ChannelData?[0] else { continue }
+            guard index % step == 0, let samples = buffer.int32ChannelData else { continue }
             measured += 1
-            for position in 0..<half {
-                let (first, second) = (samples[position * 2], samples[position * 2 + 1])
-                usedBits |= first | second
-                even[position] = Double(first) / 2_147_483_648 * window[position * 2]
-                odd[position] = Double(second) / 2_147_483_648 * window[position * 2 + 1]
+            for channel in 0..<channels {
+                let samples = samples[channel]
+                for position in 0..<half {
+                    let (first, second) = (samples[position * 2], samples[position * 2 + 1])
+                    usedBits |= first | second
+                    even[position] = Double(first) / 2_147_483_648 * window[position * 2]
+                    odd[position] = Double(second) / 2_147_483_648 * window[position * 2 + 1]
+                }
+                vDSP_DFT_ExecuteD(setup, even, odd, &real, &imaginary)
+                for bin in 1..<half { power[channel][bin] += real[bin] * real[bin] + imaginary[bin] * imaginary[bin] }
             }
-            vDSP_DFT_ExecuteD(setup, even, odd, &real, &imaginary)
-            for bin in 1..<half { power[bin] += real[bin] * real[bin] + imaginary[bin] * imaginary[bin] }
         }
 
-        guard measured > 0 else { return .unclear }
+        // A silent channel would lower the average, and the thresholds with it.
+        let heard = power.filter { $0.contains { $0 > 0 } }
+        guard measured > 0, !heard.isEmpty else { return .unclear }
+        let average = (0..<half).map { bin in heard.reduce(0) { $0 + $1[bin] } / Double(heard.count) }
         let scale = pow(2 / Double(size), 2) / Double(measured)
         let bands = (0..<Int(rate / 2 / 250)).map { band -> Double in
             let bins = max(1, Int(Double(band) * 250 / rate * Double(size)))..<min(half, Int(Double(band + 1) * 250 / rate * Double(size)) + 1)
-            return 10 * log10(power[bins].reduce(0, +) / Double(bins.count) * scale + 1e-30)
+            return 10 * log10(average[bins].reduce(0, +) / Double(bins.count) * scale + 1e-30)
         }
         let verdict = judge(bands, rate: Int(rate))
         let bits = Int(file.fileFormat.streamDescription.pointee.mBitsPerChannel)

@@ -302,11 +302,11 @@ final class Library {
         if !Task.isCancelled, server == self.server { isOnline = isUp }
     }
 
-    func signIn(_ new: Server) async throws {
+    func signIn(_ new: Server, isSameServer: Bool = false) async throws {
         try await new.ping()
         try new.save()
         if new.url != server?.url { downloads.cancelAll() }
-        if let server, new.url != server.url || new.user != server.user { forgetAccount() }
+        if let server, new.isOtherAccount(than: server), !(isSameServer && new.user == server.user) { forgetAccount() }
         server = new
         (isOnline, hasSynced) = (true, false)
         Task { await sync() }

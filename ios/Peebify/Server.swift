@@ -18,6 +18,8 @@ struct Server: Codable, Equatable {
         }
     }
 
+    func isOtherAccount(than old: Server) -> Bool { url != old.url || user != old.user }
+
     func endpoint(_ name: String, _ query: [String: String] = [:]) -> URL {
         let salt = UUID().uuidString
         let token = Insecure.MD5.hash(data: Data((password + salt).utf8)).map { String(format: "%02x", $0) }.joined()

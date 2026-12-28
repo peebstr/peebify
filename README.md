@@ -39,13 +39,14 @@ The check can be wrong, and it can miss fakes, 320 kbps MP3s above all.
 
 Download songs, albums, playlists, or everything by an artist, or import your own files. When the server is off, the library dims what can't play.
 
-You can still change playlists and favorites, and your plays are still counted. Peebify sends it all once the server is back. If a playlist was changed in both places, the changes are put together, and it asks you when they clash. If the connection drops during a song, it picks up from the same spot.
+You can still change playlists and favorites, and your plays are still counted. Peebify sends it all once the server is back. If a playlist was changed in both places, Peebify puts the changes together and asks you when they clash. If the connection drops during a song, it goes on from the same spot.
 
 ## The rest
 
 <p align="center"><img src="docs/images/screens.png" width="820" alt="Albums, an album, a playlist, and the menu you get by holding a song"></p>
 
 - Synced lyrics from the file, your server or [LRCLIB](https://lrclib.net). Tap a line to jump to it.
+- Artist photos and biographies from your server or [TheAudioDB](https://www.theaudiodb.com).
 - Mixes of what you play most, haven't played in months, or never played.
 - Filters by quality, genre, date added and what's on the phone.
 - A queue you can reorder, with undo, that's still there after a restart.
@@ -76,7 +77,7 @@ Other Subsonic servers may work, but aren't tested with each release. In a one-t
 ## Limits
 
 - There is no CarPlay app, and no iPad or Mac version.
-- This is a personal project. I use it on my iPhone with about 150 songs. With 20,000 songs, browsing and searching stayed quick in the iOS simulator on a Mac, but nobody has tried that on a phone.
+- This is a personal project. I use it on my iPhone with about 150 songs. Browsing and searching 20,000 songs was quick in the iOS simulator on a Mac, but I haven't tried that on a phone.
 - iOS doesn't tell apps the bit depth of the output, or how Bluetooth compresses the sound, so Peebify can't show either.
 
 ## License

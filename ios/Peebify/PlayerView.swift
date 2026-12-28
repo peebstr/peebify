@@ -48,7 +48,7 @@ struct PlayerView: View {
     @State private var showsMore = false
     @AppStorage(Player.showsHigherKey) private var showsHigher = false
     @State private var showsLyrics = false
-    @AppStorage(Romaji.key) private var showsRomaji = true
+    @AppStorage(Romanizer.key) private var romanizes = true
     @State private var isAdding = false
     @State private var info: Track?
     @State private var staleLyrics: String?
@@ -83,7 +83,7 @@ struct PlayerView: View {
                             lyricsLookups += 1
                             if !showsLyrics { toggleLyrics() }
                         }
-                        Toggle("Romaji under Japanese lyrics", systemImage: "character.book.closed", isOn: $showsRomaji)
+                        Toggle("Romanized lyrics", systemImage: "character.book.closed", isOn: $romanizes)
                         Button("Song info", systemImage: "info.circle") { info = player.current }
                     } label: {
                         Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(.rect).accessibilityLabel("More")

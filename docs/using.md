@@ -56,7 +56,7 @@ To import it, tap Import an export there and pick the same folder. Peebify adds 
 
 Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings. If LRCLIB only has them for a version of another length, Peebify says so and lets you use them anyway. If the lyrics are wrong or not synced, the player's menu can look them up again.
 
-Japanese lyrics have romaji under each line. Your iPhone works it out by itself, so it's there for every song, but a word with several readings can come out wrong. You can turn it off in the player's menu.
+Lyrics in another script, such as Japanese, Korean, Chinese, Russian, Greek or Hindi, have the same line in Latin letters underneath. Your iPhone works it out by itself, so it's there for every song, but a word with several readings can come out wrong. Chinese is always read as Mandarin. Arabic and Hebrew are left out, because they don't write most vowels. You can turn it off in the player's menu.
 
 ## Song details
 

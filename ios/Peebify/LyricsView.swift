@@ -10,8 +10,8 @@ struct LyricsView: View {
     @State private var phase = Phase.loading
     @State private var active: Int?
     @State private var accepted = 0
-    @AppStorage(Romaji.key) private var showsRomaji = true
-    @State private var romaji: [String?] = []
+    @AppStorage(Romanizer.key) private var romanizes = true
+    @State private var readings: [String?] = []
     @State private var lastTouch = Date.distantPast
 
     var body: some View {
@@ -87,7 +87,7 @@ struct LyricsView: View {
     }
 
     @ViewBuilder private func reading(_ position: Int, _ style: Font.TextStyle) -> some View {
-        if showsRomaji, romaji.indices.contains(position), let text = romaji[position] {
+        if romanizes, readings.indices.contains(position), let text = readings[position] {
             Text(text).font(.mono(style)).opacity(0.75).accessibilityHidden(true)
         }
     }
@@ -105,9 +105,9 @@ struct LyricsView: View {
                 if !Task.isCancelled { phase = offer.map { .offer($0, track) } ?? .missing("No lyrics found.") }
                 return
             }
-            let readings = await Romaji.lines(lyrics)
+            let found = await Romanizer.lines(lyrics)
             guard !Task.isCancelled else { return }
-            romaji = readings
+            readings = found
             withAnimation(.easeInOut(duration: 0.25)) { phase = .found(lyrics) }
             while lyrics.isSynced, !Task.isCancelled {
                 let now = lyrics.index(at: player.time + 0.15)

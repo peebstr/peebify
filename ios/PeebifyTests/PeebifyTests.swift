@@ -293,11 +293,20 @@ final class PeebifyTests: XCTestCase {
             ("言っちゃった", "itchatta"), ("死んで", "shinde"), ("夢 希望", "yume kibou"), ("こんにちは", "konnichiwa"), ("あっ!", "a!"),
             ("パーティー ウィンク ヴァイオリン", "pātī winku vaiorin"), ("Don't stop 止まらない (oh yeah)", "Don't stop tomaranai (oh yeah)"),
             ("Rising Hope 届け!", "Rising Hope todoke!"), ("3人で「夢」を見ている。", "3 nin de 「yume」 o mite iru."), ("気づいたら続く", "kizuitara tsuzuku"),
-        ] { XCTAssertEqual(Romaji.line(text), romaji) }
-        let mixed = await Romaji.lines(Lyrics(text: "夢\nOh yeah\n\n空へ"))
-        XCTAssertEqual(mixed, ["yume", nil, nil, "sora e"])
-        let chinese = await Romaji.lines(Lyrics(text: "我爱你"))
-        XCTAssertEqual(chinese, [])
+        ] { XCTAssertEqual(Romanizer(song: "の").line(text), romaji) }
+        let mixed = await Romanizer.lines(Lyrics(text: "夢\nOh yeah\n\n空へ\n사랑"))
+        XCTAssertEqual(mixed, ["yume", nil, nil, "sora e", "sarang"])
+    }
+
+    func testReadsOtherScripts() {
+        for (text, latin) in [
+            ("사랑해 널 이 느낌 이대로", "saranghae neol i neukkim idaero"), ("보고 싶다 같이 걸을래", "bogo sipda gachi georeullae"),
+            ("한국말 좋아 없어 읽다 독립 설날 신라 종로 좋다", "hangungmal joa eopseo ikda dongnip seollal silla jongno jota"),
+            ("Oh my love 있어줘", "Oh my love isseojwo"), ("사랑".decomposedStringWithCanonicalMapping, "sarang"),
+            ("月亮代表我的心", "yuèliàng dàibiǎo wǒ de xīn"), ("還是會，等妳的勇氣", "háishì huì, děng nǐ de yǒngqì"),
+            ("Я люблю тебя, счастье моё", "Ya lyublyu tebya, schastye moyo"), ("что-то", "chto-to"), ("Ти моя їжа", "Ty moya yizha"), ("Обичам те, ъгъл", "Obicham te, ŭgŭl"),
+            ("Σ' αγαπώ μπορώ", "S' agapó boró"), ("तुम ही हो मेरी आशिकी", "tum hi ho meri ashiki"), ("न चाँद", "na chand"), ("गहराई", "gaharai"), ("女人", "nǚrén"), ("Déjà vu ñ ß", nil), ("أنا بحبك", nil), ("אני", nil),
+        ] as [(String, String?)] { XCTAssertEqual(Romanizer(song: text).line(text), latin) }
     }
 
     func testReadsPlainLyrics() {

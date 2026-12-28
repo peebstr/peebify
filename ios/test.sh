@@ -44,17 +44,21 @@ start() { # port, whether covers can be uploaded
   done
   echo "Navidrome found no songs." >&2; tail "$work/$1.log" >&2; exit 1
 }
-# Passes everything on to the first server. http://127.0.0.1:48544/<bytes a second> sets the speed, "off" hangs up.
+# Passes everything on to the first server. http://127.0.0.1:48544/<bytes a second> sets the speed, "off" hangs up, "tiny" loses all but tiny replies.
 python3 - >"$work/slow.log" 2>&1 <<'PY' &
-import socket, threading, time
+import re, socket, threading, time
 speed, links = "0", set()
 def pipe(source, target, limited):
     global speed
+    lost = False
     try:
         while True:
-            rate = int(speed) if limited and speed not in ("0", "off") else 0
+            rate = int(speed) if limited and speed not in ("0", "off", "tiny") else 0
             data = source.recv(max(256, rate // 10) if rate else 65536)
             if not data: break
+            size = re.search(rb"content-length: (\d+)", data[:4000].lower())
+            lost = lost or limited and speed == "tiny" and (len(data) > 1180 or bool(size and int(size[1]) > 700))
+            if lost: continue
             if rate: time.sleep(len(data) / rate)
             target.sendall(data)
     except OSError: pass

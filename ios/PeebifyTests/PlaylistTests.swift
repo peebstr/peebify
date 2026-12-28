@@ -213,6 +213,33 @@ final class PlaylistTests: XCTestCase {
         XCTAssertFalse(player.isOn, "It started although it was stopped")
     }
 
+    func testGoesOnWhenMoreThanTinyRepliesGetThrough() async throws {
+        try await connect("NAVIDROME_SLOW")
+        try await setSpeed("0")
+        let song = try await flac(44100), library = Library(), player = Player(library: library)
+        defer { player.pause(); library.signOut() }
+        try await library.signIn(server)
+        try await until("the library is here") { library.hasNetwork && !library.isSyncing && library.tracks.contains { $0.id == song.id } }
+        for isMobile in [false, true] {
+            library.downloads.isOnMobileData = isMobile
+            try await setSpeed("tiny")
+            try await server.ping()
+            player.play([isMobile ? try await other(than: song, in: library) : song], bySiri: true)
+            try await seconds(40) { player.failure != nil }
+            XCTAssertTrue(library.isClogged)
+            XCTAssertFalse(library.isOnline, "A ping isn't enough")
+            XCTAssertEqual(player.failure, library.trouble)
+            try await setSpeed("0")
+            try await seconds(30) { player.isPlaying && !player.isReconnecting && player.time > 0.5 }
+            XCTAssertGreaterThan(player.time, 0.5, "It didn't go on by itself")
+            XCTAssertTrue(library.isOnline)
+            XCTAssertFalse(library.isClogged)
+            player.pause()
+        }
+    }
+
+    private func other(than song: Track, in library: Library) async throws -> Track { try XCTUnwrap(library.tracks.first { $0.format == "FLAC" && $0.id != song.id }) }
+
     func testAnArrivingSongGoesOnAfterADrop() async throws {
         try await connect()
         let track = try await flac(192_000)

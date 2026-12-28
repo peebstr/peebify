@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Security
+import Synchronization
 
 struct Server: Codable, Equatable {
     var url: URL
@@ -31,7 +32,25 @@ struct Server: Codable, Equatable {
 
     func stream(_ track: Track) -> URL { endpoint("stream", ["id": track.id, "format": "raw"]) }
 
-    func ping() async throws { _ = try await call("ping", timeout: 6) }
+    func ping() async throws { _ = try await call("ping", timeout: 6, alone: true) }
+
+    /// Some mobile networks only let tiny replies like a ping's through, so this one has a normal size.
+    func check() async throws {
+        _ = try await call("search3", ["query": "", "songCount": "5", "albumCount": "0", "artistCount": "0"], timeout: 6, alone: true)
+    }
+
+    /// Covers have their own. There can be many, and iOS only opens a few connections to a server at a time.
+    private static let connections = Mutex((calls: URLSession(configuration: .ephemeral), covers: URLSession(configuration: .ephemeral)))
+    private static var session: URLSession { connections.withLock { $0.calls } }
+
+    /// After a bad route, stuck requests would hold up the new ones until they time out.
+    static func dropConnections() {
+        connections.withLock { old in
+            old.calls.invalidateAndCancel()
+            old.covers.invalidateAndCancel()
+            old = (URLSession(configuration: .ephemeral), URLSession(configuration: .ephemeral))
+        }
+    }
 
     func libraryVersion() async throws -> String? {
         guard let scan = try await call("getScanStatus", timeout: 6).scanStatus, scan.scanning != true, let last = scan.lastScan else { return nil }
@@ -132,7 +151,7 @@ struct Server: Codable, Equatable {
     }
 
     private func web(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // What a proxy says while the server is off.
         if [502, 503, 504].contains(status) { throw URLError(.cannotConnectToHost) }
@@ -148,7 +167,7 @@ struct Server: Codable, Equatable {
     }
 
     func cover(_ id: String) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(from: endpoint("getCoverArt", ["id": id, "size": "1000"]))
+        let (data, response) = try await Self.connections.withLock { $0.covers }.data(for: URLRequest(url: endpoint("getCoverArt", ["id": id, "size": "1000"]), timeoutInterval: 15))
         guard response.mimeType?.hasPrefix("image/") == true else { throw Failure.unexpected }
         return data
     }
@@ -176,7 +195,7 @@ struct Server: Codable, Equatable {
         return (found.first { $0.synced } ?? found.first)?.asLyrics
     }
 
-    private func call(_ name: String, _ query: [String: String] = [:], form: [(String, String)] = [], timeout: TimeInterval = 30) async throws -> Reply.Body {
+    private func call(_ name: String, _ query: [String: String] = [:], form: [(String, String)] = [], timeout: TimeInterval = 30, alone: Bool = false) async throws -> Reply.Body {
         var request = URLRequest(url: endpoint(name, query), timeoutInterval: timeout)
         if !form.isEmpty {
             // A long playlist doesn't fit in an address.
@@ -186,7 +205,9 @@ struct Server: Codable, Equatable {
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             request.httpBody = Data((parts.percentEncodedQuery ?? "").replacing("+", with: "%2B").utf8)
         }
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let session = alone ? URLSession(configuration: .ephemeral) : Self.session
+        defer { if alone { session.finishTasksAndInvalidate() } }
+        let (data, _) = try await session.data(for: request)
         guard let body = try? JSONDecoder.subsonic.decode(Reply.self, from: data).body else { throw Failure.unexpected }
         if body.error?.code == 70 { throw Failure.missing }
         // Everything is refused then, so it says nothing about this request.

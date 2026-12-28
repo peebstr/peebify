@@ -20,6 +20,9 @@ final class Library {
     private(set) var genres: [Genre] = []
     private(set) var isSyncing = false
     private(set) var isOnline = false
+    /// It answers, but only tiny replies get through.
+    private(set) var isClogged = false
+    @ObservationIgnored private var hadTrouble = false
     private(set) var hasSynced = false
     private(set) var hasNetwork = false
     private(set) var favorites = UserDefaults.standard.value(Set<String>.self, for: "favorites") ?? [] {
@@ -290,9 +293,10 @@ final class Library {
         isSyncing = true
         defer { (isSyncing, hasSynced) = (false, true) }
         do {
+            try await server.check()
             let version = try await server.libraryVersion()
             guard server == self.server else { return }
-            isOnline = true
+            (isOnline, isClogged) = (true, false)
             if force || remote.isEmpty || version == nil || version != UserDefaults.standard.string(forKey: "libraryVersion") {
                 let songs = try await server.allSongs()
                 guard server == self.server else { return }
@@ -310,18 +314,29 @@ final class Library {
             favorites = outbox.merged(server: starred, local: favorites)
             await syncPlaylists()
         } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
         } catch let error as Server.Failure {
             isOnline = false
             notice = Notice("Your server refused", error)
         } catch {
-            isOnline = false
+            // Tells a server that's off from a bad network.
+            await checkServer()
         }
     }
 
     func checkServer() async {
         guard let server else { return }
-        let isUp = (try? await server.ping()) != nil
-        if !Task.isCancelled, server == self.server { isOnline = isUp }
+        async let answers = (try? await server.ping()) != nil
+        let works = (try? await server.check()) != nil
+        let isClogged = works ? false : await answers
+        guard !Task.isCancelled, server == self.server else { return }
+        if works, hadTrouble { Server.dropConnections() }
+        (isOnline, self.isClogged, hadTrouble) = (works, isClogged, !works)
+    }
+
+    var trouble: String {
+        isClogged ? "Your server answers, but music isn't getting through. Try another network, or switch between 5G and LTE."
+            : "Can't reach your server. Check your VPN if you use one."
     }
 
     func signIn(_ new: Server, isSameServer: Bool = false) async throws {

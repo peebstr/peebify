@@ -17,6 +17,8 @@ final class ArrivingSong: NSObject, @unchecked Sendable {
     private var total: Int?
     private var version: String?
     private var attempts = 0
+    private let lastData = Mutex(ContinuousClock.now)
+    private static let pauses = [1, 2, 4, 8, 12, 20]
     private var problem: Error?
     private var isCancelled = false
     private var requests: [AVAssetResourceLoadingRequest] = []
@@ -35,10 +37,17 @@ final class ArrivingSong: NSObject, @unchecked Sendable {
 
     var hasGivenUp: Bool { state.withLock { if case .failed = $0 { true } else { false } } }
 
+    var silence: Duration { ContinuousClock.now - lastData.withLock { $0 } }
+
     func startOrResume() {
         queue.async { [self] in
-            guard task == nil, !isCancelled, !isDone else { return }
-            attempts = 0
+            guard !isCancelled, !isDone else { return }
+            if let stuck = task {
+                guard silence > .seconds(5), attempts < Self.pauses.count else { return }
+                attempts += 1
+                task = nil
+                stuck.cancel()
+            } else if !isArriving { attempts = 0 }
             connect()
         }
     }
@@ -74,6 +83,7 @@ final class ArrivingSong: NSObject, @unchecked Sendable {
 
     private func connect() {
         state.withLock { $0 = .arriving }
+        lastData.withLock { $0 = .now }
         problem = nil
         var request = request
         if received > 0 {
@@ -148,7 +158,7 @@ extension ArrivingSong: AVAssetResourceLoaderDelegate {
 
 extension ArrivingSong: URLSessionDataDelegate {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
-        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: accepts(response) ? .allow : .cancel) } }
+        await withCheckedContinuation { continuation in queue.async { [self] in continuation.resume(returning: task === dataTask && accepts(response) ? .allow : .cancel) } }
     }
 
     private func accepts(_ response: URLResponse) -> Bool {
@@ -172,7 +182,8 @@ extension ArrivingSong: URLSessionDataDelegate {
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard !isCancelled else { return }
+        guard !isCancelled, task === dataTask else { return }
+        lastData.withLock { $0 = .now }
         do {
             if handle == nil {
                 guard FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: nil) else { throw CocoaError(.fileWriteUnknown) }
@@ -190,7 +201,7 @@ extension ArrivingSong: URLSessionDataDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard !isCancelled else { return }
+        guard !isCancelled, self.task === task else { return }
         self.task = nil
         if error == nil, received > 0, total == nil || received == total {
             total = received
@@ -198,9 +209,8 @@ extension ArrivingSong: URLSessionDataDelegate {
             return end(.done)
         }
         if let problem, !(problem is Busy) { return end(.failed(problem)) }
-        let pauses = [1, 2, 4, 8, 12, 20]
-        guard attempts < pauses.count else { return end(.failed(error ?? URLError(.networkConnectionLost))) }
-        queue.asyncAfter(deadline: .now() + .seconds(pauses[attempts])) { [self] in
+        guard attempts < Self.pauses.count else { return end(.failed(error ?? URLError(.networkConnectionLost))) }
+        queue.asyncAfter(deadline: .now() + .seconds(Self.pauses[attempts])) { [self] in
             if self.task == nil, !isCancelled, isArriving { connect() }
         }
         attempts += 1

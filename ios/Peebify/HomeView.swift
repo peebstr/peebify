@@ -105,7 +105,7 @@ struct OfflineLine: View {
 
     var body: some View {
         if library.server != nil, !library.isOnline, !library.isSyncing {
-            Label("Server offline. Music on this iPhone still plays.", systemImage: "wifi.slash")
+            Label(library.isClogged ? library.trouble : "Server offline. Music on this iPhone still plays.", systemImage: "wifi.slash")
                 .font(.mono(.footnote)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
     }

@@ -341,6 +341,7 @@ final class Player {
 
     private func load(_ position: Int, at start: Double? = nil) {
         stopRecovering()
+        if start == nil { recoveries = 0 }
         index = position
         seeks += 1
         target = start
@@ -373,6 +374,10 @@ final class Player {
         fetching = Task {
             defer { extra.end() }
             do {
+                guard await arrives(song) else {
+                    isFetching = false
+                    return failed(nil)
+                }
                 try await song.finished()
                 guard !Task.isCancelled else { return }
                 load(index, at: target)
@@ -495,8 +500,7 @@ final class Player {
                 // It reconnects by itself, but iOS suspends the app if nothing plays.
                 let extra = ExtraTime()
                 defer { extra.end() }
-                while !Task.isCancelled, song.isArriving { try? await Task.sleep(for: .seconds(1)) }
-                try? await Task.sleep(for: .seconds(3))
+                if await arrives(song) { try? await Task.sleep(for: .seconds(3)) }
             } else {
                 // A stream over a dead connection can wait forever without an error, but a slow one only needs time.
                 var (seen, quiet) = (bufferedEnd, 0)
@@ -508,6 +512,18 @@ final class Player {
             }
             if !Task.isCancelled, recoveries < 3 { failed(nil) }
         }
+    }
+
+    /// False if nothing comes, because the server can't be used.
+    private func arrives(_ song: ArrivingSong) async -> Bool {
+        while !Task.isCancelled, song.isArriving {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, song.isArriving, song.silence > .seconds(10) else { continue }
+            await library.checkServer()
+            if !library.isOnline { return Task.isCancelled }
+            song.startOrResume()
+        }
+        return true
     }
 
     private var bufferedEnd: Double { av.currentItem?.loadedTimeRanges.map { $0.timeRangeValue.end.seconds }.max() ?? 0 }
@@ -525,19 +541,21 @@ final class Player {
         let position = index
         recoveries += 1
         isReconnecting = true
+        if library.isClogged { failure = library.trouble }
         recovery?.cancel()
         recovery = Task {
             let extra = ExtraTime()
             defer { extra.end() }
             let hasTried = arriving[queue[position].id]?.hasGivenUp == true
-            for pause in hasTried ? [1] : retries {
+            for (attempt, pause) in (hasTried ? [1] : retries).enumerated() {
                 try? await Task.sleep(for: .seconds(pause))
                 guard !Task.isCancelled else { return }
                 await library.checkServer()
                 guard !Task.isCancelled else { return }
                 if library.isOnline { return load(position, at: target ?? heard.last) }
+                if library.isClogged || attempt >= 2 { failure = library.trouble }
             }
-            failure = "Can't reach your server. Check your VPN if you use one."
+            failure = library.trouble
             // Longer, and music could start when nobody expects it.
             let end = ContinuousClock.now + .seconds(30 * 60)
             var waited = 0
@@ -547,6 +565,7 @@ final class Player {
                 if waited % 15 == 0, !Task.isCancelled { await library.checkServer() }
                 guard !Task.isCancelled else { return }
                 if library.isOnline { return load(position, at: target ?? heard.last) }
+                failure = library.trouble
             }
             isReconnecting = false
         }

@@ -619,6 +619,20 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(halfPadded, .fine, "the right channel really has 24 bits")
     }
 
+    func testSaysWhoItIsOnline() throws {
+        let agent = try XCTUnwrap(Online.request(URL(string: "https://example.com")!, timeout: 1).value(forHTTPHeaderField: "User-Agent"))
+        XCTAssertNotNil(agent.wholeMatch(of: /Peebify\/\d+\.\d+\.\d+ \(https:\/\/github\.com\/peebstr\/peebify\)/), agent)
+    }
+
+    func testAsksAtMostOnceASecond() async throws {
+        let pace = Pace(.milliseconds(200)), start = ContinuousClock.now
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 { group.addTask { try await pace.wait() } }
+            try await group.waitForAll()
+        }
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - start, .milliseconds(600))
+    }
+
     func testReadsMusicBrainzMatches() throws {
         let json = """
         {"recordings": [

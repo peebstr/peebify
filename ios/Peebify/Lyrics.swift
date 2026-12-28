@@ -111,7 +111,7 @@ enum LRCLIB {
         parts.queryItems = query.map { URLQueryItem(name: $0, value: $1) }
         // URLComponents leaves "+" alone, and servers read it as a space.
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
-        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: parts.url!, timeoutInterval: 15))
+        let (data, response) = try await URLSession.shared.data(for: Online.request(parts.url!, timeout: 15))
         let status = (response as? HTTPURLResponse)?.statusCode
         if status == 404 { return nil }
         guard status == 200 else { throw URLError(.badServerResponse) }

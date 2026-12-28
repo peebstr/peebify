@@ -101,18 +101,22 @@ enum MusicBrainz {
         ].filter { !$0.1.isEmpty }.map { "\($0):(\(escaped($1)))" }.joined(separator: " ")
     }
 
+    /// It allows one request a second, and refuses all of them after that.
+    private static let pace = Pace(.seconds(1))
+
     private static func get(_ path: String, _ items: [URLQueryItem]) async throws -> Data? {
         var parts = URLComponents(string: "https://musicbrainz.org/ws/2/" + path)!
         parts.queryItems = items + [.init(name: "fmt", value: "json")]
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
-        let request = URLRequest(url: parts.url!, timeoutInterval: 15)
-        // Most searches are refused when all its users together ask too much. It allows one try a second.
+        let request = Online.request(parts.url!, timeout: 15)
+        // Most searches are refused when all its users together ask too much.
         for _ in 0..<15 {
+            try await pace.wait()
             let (data, response) = try await URLSession.shared.data(for: request)
             switch (response as? HTTPURLResponse)?.statusCode {
             case 200: return data
             case 404: return nil
-            case 429, 502, 503, 504: try await Task.sleep(for: .seconds(1))
+            case 429, 502, 503, 504: continue
             default: throw URLError(.badServerResponse)
             }
         }
@@ -168,7 +172,7 @@ enum MusicBrainz {
 
     static func cover(_ release: String) async -> Data? {
         guard let url = URL(string: "https://coverartarchive.org/release/\(release)/front-500"),
-              let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 20)),
+              let (data, response) = try? await URLSession.shared.data(for: Online.request(url, timeout: 20)),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return data
     }

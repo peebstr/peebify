@@ -23,11 +23,13 @@ final class Soulseek {
         var received: UInt64 = 0
         var date = Date.now
         var verdict: Inspector.Verdict?
+        /// Where it is among the imports. Empty in downloads saved before 0.6.
+        var storedPath: String?
         var meter = Meter()
         var id: String { find.id }
         var isActive: Bool { if case .waiting = state { true } else { state == .running } }
 
-        private enum CodingKeys: CodingKey { case find, state, received, date, verdict }
+        private enum CodingKeys: CodingKey { case find, state, received, date, verdict, storedPath }
     }
 
     struct Upload: Identifiable {
@@ -809,7 +811,7 @@ final class Soulseek {
 
     private static func checked(_ downloads: [Download]) -> [Download] {
         downloads.map { download in
-            let file = Storage.imports.appending(path: download.find.safePath)
+            let file = Storage.imports.appending(path: download.storedPath ?? download.find.safePath)
             guard download.state == .done, !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return download }
             var missing = download
             missing.state = gone
@@ -868,17 +870,11 @@ final class Soulseek {
                 }
                 return true
             }
-            let target = Storage.imports.appending(path: find.safePath)
-            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) {
-                _ = try FileManager.default.replaceItemAt(target, withItemAt: Self.partial(find))
-            } else {
-                try FileManager.default.moveItem(at: Self.partial(find), to: target)
-            }
-            update(user, find.path) { $0.state = .done }
+            let path = try find.store(Self.partial(find))
+            update(user, find.path) { ($0.state, $0.storedPath) = (.done, path) }
             if find.isLossless {
                 Task {
-                    guard let verdict = try? await Inspector.check(target) else { return }
+                    guard let verdict = try? await Inspector.check(Storage.imports.appending(path: path)) else { return }
                     update(user, find.path) { $0.verdict = verdict }
                     saveDownloads()
                 }

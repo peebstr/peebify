@@ -71,13 +71,56 @@ struct Find: Identifiable, Hashable, Codable {
 
     /// Where a download is saved. Names come from strangers, so nothing in them may leave the folder.
     var safePath: String {
-        func clean(_ text: String) -> String {
-            let kept = text.map { "/:\\".contains($0) || $0.unicodeScalars.contains { $0.properties.generalCategory == .control } ? "_" : $0 }
-            return String(String(kept).drop { $0 == "." || $0 == " " }.prefix(120))
+        let base = Self.clean((name as NSString).deletingPathExtension)
+        let folder = Self.clean(folder)
+        return "Soulseek/\(folder.isEmpty ? "Unsorted" : folder)/\(base.isEmpty ? "Untitled" : base).\(Self.clean(format.lowercased()))"
+    }
+
+    private static func clean(_ text: String) -> String {
+        let kept = text.map { "/:\\".contains($0) || $0.unicodeScalars.contains { $0.properties.generalCategory == .control } ? "_" : $0 }
+        var name = String(String(kept).drop { $0 == "." || $0 == " " }.prefix(120))
+        // iOS allows 255 bytes, and an ending such as " (2).flac" has to fit too.
+        while name.utf8.count > 240 { name.removeLast() }
+        return name
+    }
+
+    func path(taggedWith tags: [String: String]) -> String {
+        func number(_ tag: String) -> Int { tags[tag].flatMap { Int($0.prefix { $0.isNumber }) } ?? 0 }
+        let artist = Self.clean(tags["ALBUMARTIST"] ?? tags["ALBUM_ARTIST"] ?? ""), album = Self.clean(tags["ALBUM"] ?? "")
+        let title = tags["TITLE"] ?? "", track = number("TRACKNUMBER"), disc = number("DISCNUMBER")
+        guard !artist.isEmpty, !album.isEmpty, !title.isBlank, track > 0 else { return safePath }
+        let place = (disc > 1 ? "\(disc)-" : "") + (track < 10 ? "0" : "") + "\(track)"
+        return "Soulseek/\(artist)/\(album)/\(Self.clean("\(place) - \(title)")).flac"
+    }
+
+    /// Moves a finished download into the library and returns its path there. Never replaces a song.
+    func store(_ download: URL, in root: URL = Storage.imports) throws -> String {
+        let manager = FileManager.default
+        let path = path(taggedWith: format == "FLAC" ? FLACFile(url: download)?.tags ?? [:] : [:]) as NSString
+        var (place, copy) = (path as String, 1)
+        while manager.fileExists(atPath: root.appending(path: place).path(percentEncoded: false)) {
+            if Self.isSameSound(download, root.appending(path: place)) {
+                try manager.removeItem(at: download)
+                return place
+            }
+            copy += 1
+            place = "\(path.deletingPathExtension) (\(copy)).\(path.pathExtension)"
         }
-        let base = clean((name as NSString).deletingPathExtension)
-        let folder = clean(folder)
-        return "Soulseek/\(folder.isEmpty ? "Unsorted" : folder)/\(base.isEmpty ? "Untitled" : base).\(clean(format.lowercased()))"
+        let target = root.appending(path: place)
+        try manager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try manager.moveItem(at: download, to: target)
+        return place
+    }
+
+    private static func isSameSound(_ one: URL, _ other: URL) -> Bool {
+        if FileManager.default.contentsEqual(atPath: one.path(percentEncoded: false), andPath: other.path(percentEncoded: false)) { return true }
+        func sound(_ file: URL) -> (checksum: Data, size: Int)? {
+            guard let data = try? Data(contentsOf: file, options: .alwaysMapped), let head = try? FLACHead(data) else { return nil }
+            return (head.streamInfo.suffix(16), data.count - head.size)
+        }
+        // An encoder that skips the checksum leaves zeros. The size tells a cut off file from a whole one.
+        guard let (one, other) = sound(one).flatMap({ one in sound(other).map { (one, $0) } }) else { return false }
+        return one == other && one.checksum.contains { $0 != 0 }
     }
 
     static func add(name: String, size: UInt64, attributes: [(UInt32, Int)], to packet: inout Packet) {

@@ -481,6 +481,38 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(path(".flac"), "Soulseek/Unsorted/flac.")
     }
 
+    func testSoulseekDownloadsAreFiledByTags() throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let all = ["ALBUMARTIST=Artist", "ALBUM=Album", "TRACKNUMBER=1/9", "TITLE=Intro"]
+        func store(_ tags: [String], sound: UInt8 = 1, length: Int = 50, remote: String = "Rip\\CD1\\01 Intro.flac") throws -> String {
+            let download = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            var data = flac(rate: 44100, bits: 16, samples: 44100, tags: tags)
+            // The checksum of the sound is the end of the first block.
+            data.replaceSubrange(26..<42, with: [UInt8](repeating: sound, count: 16))
+            try (data + Data(repeating: 9, count: length)).write(to: download)
+            let path = try Find(user: "u", path: remote, size: 1).store(download, in: root)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: download.path))
+            XCTAssert(FileManager.default.fileExists(atPath: root.appending(path: path).path(percentEncoded: false)), path)
+            return path
+        }
+        XCTAssertEqual(try store(all), "Soulseek/Artist/Album/01 - Intro.flac")
+        XCTAssertEqual(try store(all + ["GENRE=Rock"]), "Soulseek/Artist/Album/01 - Intro.flac", "the same sound is kept once")
+        XCTAssertEqual(try store(all, sound: 2), "Soulseek/Artist/Album/01 - Intro (2).flac")
+        XCTAssertEqual(try store(all, sound: 2), "Soulseek/Artist/Album/01 - Intro (2).flac")
+        XCTAssertEqual(try store(all, length: 80), "Soulseek/Artist/Album/01 - Intro (3).flac", "one of them is cut off")
+        XCTAssertEqual(try store(all + ["DISCNUMBER=2"]), "Soulseek/Artist/Album/2-01 - Intro.flac")
+        XCTAssertEqual(try store(["ALBUMARTIST=../..", "ALBUM=a/../b", "TRACKNUMBER=12", "TITLE=../x"]), "Soulseek/_../a_.._b/12 - .._x.flac")
+
+        XCTAssertEqual(try store(Array(all.dropFirst())), "Soulseek/CD1/01 Intro.flac")
+        XCTAssertEqual(try store(Array(all.dropLast()), sound: 2), "Soulseek/CD1/01 Intro (2).flac", "another album's first disc")
+        XCTAssertEqual(try store(["ALBUMARTIST=...", "ALBUM=A", "TRACKNUMBER=1", "TITLE=T"], sound: 3), "Soulseek/CD1/01 Intro (3).flac")
+        XCTAssertEqual(try store(all, sound: 0, remote: "a\\x.flac"), "Soulseek/Artist/Album/01 - Intro (4).flac")
+        XCTAssertEqual(try store(all, sound: 0, length: 50, remote: "a\\x.flac"), "Soulseek/Artist/Album/01 - Intro (4).flac", "the very same file")
+        let long = try store(["ALBUMARTIST=A", "ALBUM=B", "TRACKNUMBER=1", "TITLE=" + String(repeating: "\u{6B4C}", count: 200)])
+        XCTAssertLessThanOrEqual((long as NSString).lastPathComponent.utf8.count, 255)
+    }
+
     func testReadsAnotherUsersFolders() throws {
         var packet = Packet()
         packet.add(UInt32(3))

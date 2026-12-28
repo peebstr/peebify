@@ -2,6 +2,8 @@
 
 The Soulseek tab searches the [Soulseek](https://www.slsknet.org) network and puts the best quality first, grouped by folder. Downloads go into your library. Tap a folder to open it, or hold it to see everything that person shares.
 
+A FLAC file with an album artist, album, track number and title in its tags is saved as `Soulseek/Album artist/Album/01 - Title.flac`. Anything else keeps the folder and name it had. Downloading the same file again doesn't add a copy.
+
 Results you already own are marked, and so are copies better than yours. After a lossless download, Peebify looks at the sound and tells you if the file was probably made from an MP3 or a lower sample rate. It can be wrong, and it can miss fakes, 320 kbps MP3s above all.
 
 ## Before you use it

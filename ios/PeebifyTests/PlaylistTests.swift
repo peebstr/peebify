@@ -330,24 +330,105 @@ final class PlaylistTests: XCTestCase {
         XCTAssertNil(playlists[first])
     }
 
-    func testChangesOnBothSidesAreBothKept() async throws {
+    func testMergesChangesThatDontClash() {
+        func merge(_ mine: String, _ theirs: String, base: String = "abcd") -> String? {
+            func content(_ songs: String) -> Playlist.Content { .init(name: "N", songs: songs.map(String.init)) }
+            return Playlist.mergedUnlessClashing(base: content(base), mine: content(mine), theirs: content(theirs))?.songs.joined()
+        }
+        XCTAssertEqual(merge("abcdx", "abcdy"), "abcdxy")
+        XCTAssertEqual(merge("xabcd", "abcyd"), "xabcyd")
+        XCTAssertEqual(merge("abcdx", "abcdx"), "abcdx", "both added the same song")
+        XCTAssertEqual(merge("abcdxy", "yabcd"), "yabcdx")
+        XCTAssertEqual(merge("abd", "abcdy"), "abdy", "removed here, added there")
+        XCTAssertEqual(merge("abcdx", "bcd"), "bcdx")
+        XCTAssertEqual(merge("bcd", "abc"), "bc")
+        XCTAssertEqual(merge("dcba", "abcdy"), "dycba", "moved here, added there")
+        XCTAssertEqual(merge("abcdx", "badc"), "badxc")
+        XCTAssertEqual(merge("", "abcdy"), "y")
+        XCTAssertNil(merge("bacd", "abdc"), "both moved songs")
+        XCTAssertNil(merge("abd", "cabd"), "removed here, moved there")
+        XCTAssertNil(merge("abcdx", "abcda"), "copies of a song")
+
+        func content(_ name: String, _ comment: String?) -> Playlist.Content { .init(name: name, songs: ["a"], comment: comment) }
+        XCTAssertEqual(Playlist.mergedUnlessClashing(base: content("N", nil), mine: content("Mine", ""), theirs: content("N", "Text")), content("Mine", "Text"))
+        XCTAssertNil(Playlist.mergedUnlessClashing(base: content("N", nil), mine: content("Mine", nil), theirs: content("Theirs", nil)))
+        XCTAssertNil(Playlist.mergedUnlessClashing(base: content("N", nil), mine: content("N", "x"), theirs: content("N", "y")))
+    }
+
+    func testAdditionsOnBothSidesAreMerged() async throws {
         try await connect()
         let mix = try await server.createPlaylist("Mix", comment: nil, songs: [a])
         try await sync()
-        playlists.add([track(b)], to: playlists.all[0].id)
-        _ = try await server.replacePlaylist(mix.id, name: "Mix", comment: nil, songs: [a, c])
+        let id = playlists.all[0].id
+        playlists.add([track("import:x"), track(b)], to: id)
+        _ = try await server.replacePlaylist(mix.id, name: "Better mix", comment: "Text", songs: [a, c])
+        playlists = Playlists(file: file)
         try await sync()
-        XCTAssertEqual(playlists.all.map(\.name), ["Mix", "Mix (iPhone)"])
-        XCTAssertEqual(playlists.all.map(\.songs), [[a, c], [a, b]])
+        XCTAssertNil(playlists.problem)
+        XCTAssertEqual(playlists.all.map(\.name), ["Better mix"])
+        XCTAssertEqual(playlists[id]?.songs, [a, "import:x", b, c])
+        XCTAssertEqual(playlists[id]?.comment, "Text")
         let there = try await onServer()
-        XCTAssertEqual(there.count, 2)
+        XCTAssertEqual(there.map(\.songs), [[a, b, c]])
+        XCTAssertEqual(there.map(\.comment), ["Text"])
 
         // The change arrived, but its reply was lost.
-        playlists.edit(playlists.all[0].id) { $0.songs.append(d) }
-        _ = try await server.replacePlaylist(mix.id, name: "Mix", comment: nil, songs: [a, c, d])
+        playlists.edit(id) { $0.songs.append(d) }
+        _ = try await server.replacePlaylist(mix.id, name: "Better mix", comment: "Text", songs: [a, b, c, d])
         try await sync()
-        XCTAssertEqual(playlists.all.count, 2)
+        XCTAssertEqual(playlists.all.count, 1)
         XCTAssertFalse(playlists.all.contains(where: \.isUnsent))
+    }
+
+    func testAsksWhenBothSidesChangedTheSame() async throws {
+        try await connect()
+        for choice in [Playlist.Choice.phone, .server, .both] {
+            let mix = try await server.createPlaylist("Mix", comment: nil, songs: [a, b, c])
+            try await sync()
+            let id = try XCTUnwrap(playlists.all.first { $0.serverID == mix.id }?.id)
+            playlists.edit(id) { $0.songs = [c, a, b, "import:x"] }
+            _ = try await server.replacePlaylist(mix.id, name: "Mix", comment: nil, songs: [b, a, c])
+            for _ in 0..<2 {
+                try await sync()
+                XCTAssertNotNil(playlists.problem)
+                XCTAssertEqual(playlists[id]?.songs, [c, a, b, "import:x"])
+                XCTAssertEqual(playlists[id]?.clash?.theirs.songs, [b, a, c])
+                let there = try await server.playlist(mix.id)
+                XCTAssertEqual(there.songs, [b, a, c], "Nothing is sent before you choose")
+                playlists = Playlists(file: file)
+                playlists.problem = "seen"
+            }
+            playlists.settle(id, choice)
+            try await sync()
+            let there = try await onServer()
+            switch choice {
+            case .phone:
+                XCTAssertEqual(there.map(\.songs), [[c, a, b]])
+                XCTAssertEqual(playlists.all.map(\.songs), [[c, a, b, "import:x"]])
+            case .server:
+                XCTAssertEqual(there.map(\.songs), [[b, a, c]])
+                XCTAssertEqual(playlists.all.map(\.songs), [[b, "import:x", a, c]])
+            case .both:
+                XCTAssertEqual(Set(there.map(\.name)), ["Mix", "Mix (iPhone)"])
+                XCTAssertEqual(playlists.all.map(\.name), ["Mix", "Mix (iPhone)"])
+                XCTAssertEqual(playlists.all.map(\.songs), [[b, a, c], [c, a, b, "import:x"]])
+            }
+            XCTAssertFalse(playlists.all.contains { $0.isUnsent || $0.clash != nil })
+            for list in there { try await server.deletePlaylist(list.id) }
+            try await sync()
+            XCTAssertTrue(playlists.all.isEmpty)
+        }
+    }
+
+    func testPlaylistsWithoutABaseAsk() async throws {
+        try await connect()
+        let mix = try await server.createPlaylist("Mix", comment: nil, songs: [a, b])
+        let old = #"{"all":[{"id":"\#(UUID().uuidString)","name":"Mix","songs":["\#(a)"],"serverID":"\#(mix.id)","version":"old","isUnsent":true,"isReadOnly":false}],"deleted":[]}"#
+        try Data(old.utf8).write(to: file)
+        playlists = Playlists(file: file)
+        try await sync()
+        XCTAssertEqual(playlists.all.map(\.songs), [[a]])
+        XCTAssertEqual(playlists.all[0].clash?.theirs.songs, [a, b])
     }
 
     func testDescriptionsSyncBothWays() async throws {

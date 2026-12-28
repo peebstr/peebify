@@ -95,15 +95,41 @@ struct PlaylistRow: View {
     var body: some View {
         let entries = library.entries(playlist)
         NavigationLink(value: playlist.id) {
-            PictureRow(title: playlist.name, count: entries.count) { Cover(id: playlist.shownCover ?? entries.first?.track.coverID, points: 60) }
+            PictureRow(title: playlist.name, count: entries.count, isClashing: playlist.clash != nil) { Cover(id: playlist.shownCover ?? entries.first?.track.coverID, points: 60) }
         }
         .menu(.playlist(playlist.id))
     }
 }
 
+private struct ClashRow: View {
+    @Environment(Library.self) private var library
+    @State private var asks = false
+    let playlist: Playlist
+    let clash: Playlist.Clash
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Changed here and on your server", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            Button { asks = true } label: { Text("Choose which to keep").frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.plain).foregroundStyle(.blue)
+        }
+        .font(.mono(.footnote))
+        .confirmationDialog("Which version do you want to keep?", isPresented: $asks, titleVisibility: .visible) {
+            Button("Keep both") { settle(.both) }
+            Button("This iPhone's") { settle(.phone) }
+            Button("The server's") { settle(.server) }
+        } message: {
+            Text("This iPhone's: \(summary(playlist.content, playlist.songs.count)). The server's: \(summary(clash.theirs, clash.theirs.songs.count)). Neither changes until you choose.")
+        }
+    }
+
+    private func summary(_ content: Playlist.Content, _ count: Int) -> String { "\"\(content.name)\" with \(count) \(count == 1 ? "song" : "songs")" }
+    private func settle(_ choice: Playlist.Choice) { withAnimation { library.changePlaylists { $0.settle(playlist.id, choice) } } }
+}
+
 private struct PictureRow<Picture: View>: View {
     let title: String
     var count: Int?
+    var isClashing = false
     @ViewBuilder let picture: Picture
 
     var body: some View {
@@ -114,6 +140,7 @@ private struct PictureRow<Picture: View>: View {
                 if let count { Text("\(count) \(count == 1 ? "song" : "songs")").font(.mono(.footnote)).foregroundStyle(.secondary) }
             }
             Spacer()
+            if isClashing { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).accessibilityLabel("Changed here and on your server") }
         }
         .contentShape(.rect)
     }
@@ -183,6 +210,7 @@ struct PlaylistView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .plainRow()
+                if let clash = playlist.clash { ClashRow(playlist: playlist, clash: clash).plainRow() }
                 ForEach(Listed.all(tracks)) { row in
                     let removal = playlist.isReadOnly ? nil : Removal(title: "Remove from playlist") { remove([entries[row.position].index]) }
                     TrackButton(track: row.track, removal: removal) { player.play(tracks, at: row.position) }

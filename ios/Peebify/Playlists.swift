@@ -4,6 +4,17 @@ import Observation
 struct Playlist: Codable, Equatable, Identifiable {
     enum CoverChange: Codable, Equatable { case chosen(String), removed }
 
+    struct Content: Codable, Equatable {
+        var name: String
+        var songs: [String]
+        var comment: String?
+
+        static func == (one: Self, other: Self) -> Bool { one.name == other.name && one.songs == other.songs && one.comment ?? "" == other.comment ?? "" }
+    }
+
+    struct Clash: Codable, Equatable { let theirs: Content, version: String? }
+    enum Choice { case phone, server, both }
+
     var id = UUID()
     var name: String
     var songs: [String]
@@ -20,6 +31,9 @@ struct Playlist: Codable, Equatable, Identifiable {
     var coverChange: CoverChange?
     /// The server doesn't say whether it made the cover itself, so this only knows about covers chosen here.
     var hasOwnCover: Bool?
+    /// Without the last state both sides agreed on, an added song looks the same as one removed on the other side.
+    var base: Content?
+    var clash: Clash?
 
     var shownCover: String? {
         switch coverChange {
@@ -36,6 +50,39 @@ struct Playlist: Codable, Equatable, Identifiable {
     }
 
     var serverSongs: [String] { songs.filter { !Track.isImported($0) } }
+
+    var content: Content { Content(name: name, songs: serverSongs, comment: comment) }
+
+    mutating func take(_ theirs: Content) {
+        (name, comment) = (theirs.name, theirs.comment)
+        songs = Self.merged(server: theirs.songs, local: songs)
+    }
+
+    static func mergedUnlessClashing(base: Content, mine: Content, theirs: Content) -> Content? {
+        func pick(_ base: String, _ mine: String, _ theirs: String) -> String? { mine == base || mine == theirs ? theirs : theirs == base ? mine : nil }
+        guard let name = pick(base.name, mine.name, theirs.name), let comment = pick(base.comment ?? "", mine.comment ?? "", theirs.comment ?? ""),
+              let songs = merge(base: base.songs, mine: mine.songs, theirs: theirs.songs) else { return nil }
+        return Content(name: name, songs: songs, comment: comment)
+    }
+
+    private static func merge(base: [String], mine: [String], theirs: [String]) -> [String]? {
+        if mine == base || mine == theirs { return theirs }
+        if theirs == base { return mine }
+        let (old, here, there) = (Set(base), Set(mine), Set(theirs))
+        // Copies of a song can't be told apart.
+        guard old.count == base.count, here.count == mine.count, there.count == theirs.count else { return nil }
+        let movedHere = mine.filter(old.contains) != base.filter(here.contains), movedThere = theirs.filter(old.contains) != base.filter(there.contains)
+        let removedHere = old.subtracting(here), removedThere = old.subtracting(there)
+        guard !(movedHere && movedThere), !(movedHere && !removedThere.isEmpty), !(movedThere && !removedHere.isEmpty) else { return nil }
+        let (lead, other) = movedHere ? (mine, theirs) : (theirs, mine)
+        var result = lead.filter { !removedHere.contains($0) && !removedThere.contains($0) }
+        var previous: String?
+        for song in other {
+            if !old.contains(song), !result.contains(song) { result.insert(song, at: previous.flatMap(result.firstIndex).map { $0 + 1 } ?? 0) }
+            if result.contains(song) { previous = song }
+        }
+        return result
+    }
 
     /// The server's order. Songs it can't have stay behind the song they followed.
     static func merged(server: [String], local: [String]) -> [String] {
@@ -74,6 +121,10 @@ final class Playlists {
     init(file: URL = Storage.playlists) {
         self.file = file
         saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+        // Playlists saved before 0.7 have no base.
+        for index in saved.all.indices where saved.all[index].base == nil && saved.all[index].serverID != nil && !saved.all[index].isUnsent {
+            saved.all[index].base = saved.all[index].content
+        }
     }
 
     var all: [Playlist] { saved.all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
@@ -111,6 +162,22 @@ final class Playlists {
         saved.all.removeAll { $0.id == id }
     }
 
+    func settle(_ id: UUID, _ choice: Playlist.Choice) {
+        guard let clash = self[id]?.clash else { return }
+        update(id) {
+            $0.clash = nil
+            switch choice {
+            case .phone: ($0.base, $0.version, $0.isCommentUnsent) = (clash.theirs, clash.version, true)
+            case .server:
+                $0.take(clash.theirs)
+                ($0.base, $0.version, $0.isUnsent, $0.isCommentUnsent) = (clash.theirs, clash.version, false, nil)
+            case .both:
+                $0.name += " (iPhone)"
+                ($0.serverID, $0.base, $0.version, $0.isCommentUnsent) = (nil, nil, nil, true)
+            }
+        }
+    }
+
     func replace(_ ids: [String: String]) {
         for playlist in saved.all where playlist.songs.contains(where: { ids[$0] != nil }) {
             edit(playlist.id) { $0.songs = $0.songs.map { ids[$0] ?? $0 } }
@@ -144,18 +211,31 @@ final class Playlists {
 
         for playlist in saved.all where playlist.isUnsent {
             var playlist = playlist
-            let songs = playlist.serverSongs
             if let id = playlist.serverID {
                 if listed[id] == nil {
                     playlist.serverID = nil
-                } else if listed[id]?.changed != playlist.version, try await server.playlist(id).songs != songs {
-                    // Changed here and there: keep both.
+                    update(playlist.id) { $0.clash = nil }
+                } else if listed[id]?.changed != playlist.version {
+                    let there = try await server.playlist(id)
                     guard isCurrent() else { return }
-                    playlist.serverID = nil
-                    playlist.name += " (iPhone)"
-                    update(playlist.id) { ($0.serverID, $0.name) = (nil, playlist.name) }
+                    // It may have changed here meanwhile.
+                    guard let now = self[playlist.id] else { continue }
+                    let theirs = Playlist.Content(name: there.name, songs: there.songs, comment: there.comment)
+                    if now.content != theirs {
+                        guard let merged = now.base.flatMap({ Playlist.mergedUnlessClashing(base: $0, mine: now.content, theirs: theirs) }) else {
+                            if now.clash == nil { problem = "\(now.name) was changed here and on your server. Open it to choose which to keep." }
+                            update(playlist.id) { $0.clash = .init(theirs: theirs, version: there.changed) }
+                            continue
+                        }
+                        update(playlist.id) {
+                            $0.take(merged)
+                            ($0.base, $0.version, $0.isCommentUnsent, $0.clash) = (theirs, there.changed, true, nil)
+                        }
+                    }
+                    playlist = self[playlist.id] ?? playlist
                 }
             }
+            let songs = playlist.serverSongs
             if playlist.serverID == nil, songs.isEmpty { continue }
             do {
                 let comment = playlist.isCommentUnsent == true || playlist.serverID == nil ? playlist.comment : nil
@@ -168,7 +248,8 @@ final class Playlists {
                     needsAnotherPass = true
                 }
                 update(playlist.id) {
-                    ($0.serverID, $0.version) = (reply.id, reply.changed)
+                    ($0.serverID, $0.version, $0.clash) = (reply.id, reply.changed, nil)
+                    $0.base = .init(name: playlist.name, songs: songs, comment: reply.comment)
                     $0.isCommentUnsent = $0.comment != playlist.comment
                     if $0.comment == playlist.comment { $0.comment = reply.comment }
                     $0.isUnsent = $0.name != playlist.name || $0.songs != playlist.songs || $0.isCommentUnsent == true
@@ -199,10 +280,12 @@ final class Playlists {
                     guard !$0.isUnsent else { return }
                     $0.songs = Playlist.merged(server: full.songs, local: $0.songs)
                     ($0.name, $0.version, $0.isReadOnly) = (full.name, full.changed, isReadOnly)
+                    $0.base = .init(name: full.name, songs: full.songs, comment: full.comment)
                 }
             } else if !saved.deleted.contains(there.id) {
                 var new = Playlist(name: full.name, songs: full.songs, serverID: full.id, version: full.changed, isUnsent: false, isReadOnly: isReadOnly, comment: full.comment)
                 new.adopt(cover: full.coverArt)
+                new.base = new.content
                 saved.all.append(new)
             }
         }

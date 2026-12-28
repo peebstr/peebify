@@ -24,7 +24,7 @@ An artist's page lists their albums by year and the songs they appear on. The ph
 
 Favorites sync with Navidrome. Songs you play for half their length, or four minutes, are added to your play counts there and to the history next to the queue. Anything you play or favorite while the server is off is sent later.
 
-Playlists sync with Navidrome, and you can change them while the server is off. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them. If the same playlist was changed in both places, you get both versions. Playlists can have a description and a cover from your photos, which sync as well. Covers need Navidrome 0.61 or newer.
+Playlists sync with Navidrome, and you can change them while the server is off. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them. If the same playlist was changed in both places, the changes are put together. If both moved songs, or gave it different names, Peebify asks which version to keep, and leaves both alone until you choose. Playlists can have a description and a cover from your photos, which sync as well. Covers need Navidrome 0.61 or newer.
 
 ## Downloads and storage
 

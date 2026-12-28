@@ -39,7 +39,7 @@ The check can be wrong, and it can miss fakes, 320 kbps MP3s above all.
 
 Download songs, albums, playlists, or everything by an artist, or import your own files. When the server is off, the library dims what can't play.
 
-You can still change playlists and favorites, and your plays are still counted. Peebify sends it all once the server is back. If a playlist was changed in both places, you get both versions. If the connection drops during a song, it picks up from the same spot.
+You can still change playlists and favorites, and your plays are still counted. Peebify sends it all once the server is back. If a playlist was changed in both places, the changes are put together, and it asks you when they clash. If the connection drops during a song, it picks up from the same spot.
 
 ## The rest
 

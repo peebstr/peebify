@@ -36,6 +36,8 @@ struct LyricsView: View {
                                 Text(line.text.isEmpty ? "♪" : line.text)
                                     .font(.mono(.title2, .bold))
                                     .opacity(position == active ? 1 : 0.35)
+                                    // 18 points beside 22. Scaled, since another font size would wrap the lines anew.
+                                    .scaleEffect(position == active ? 1 : 18 / 22, anchor: .leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(.rect)
                             }
@@ -47,7 +49,7 @@ struct LyricsView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 40)
-                .animation(.easeOut(duration: 0.25), value: active)
+                .animation(.easeInOut(duration: 0.35), value: active)
             }
             .scrollIndicators(.hidden)
             .onScrollPhaseChange { _, phase in if phase == .interacting { lastTouch = .now } }

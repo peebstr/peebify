@@ -5,9 +5,7 @@ struct LyricsView: View {
 
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
-    /// The song to look up again instead of showing what's saved.
     @Binding var stale: String?
-    /// Goes up with every new request.
     let lookups: Int
     @State private var phase = Phase.loading
     @State private var active: Int?

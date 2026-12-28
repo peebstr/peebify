@@ -6,10 +6,8 @@ struct Playlist: Codable, Equatable, Identifiable {
 
     var id = UUID()
     var name: String
-    /// Track ids, including songs only this phone has.
     var songs: [String]
     var serverID: String?
-    /// The server's time of the last change, as the server wrote it.
     var version: String?
     var isUnsent = true
     var isReadOnly = false
@@ -19,12 +17,10 @@ struct Playlist: Codable, Equatable, Identifiable {
     var coverID: String?
     /// What the server called its cover the last time. The name has a fingerprint of the picture in it.
     var serverCover: String?
-    /// Waits here until the server has it.
     var coverChange: CoverChange?
     /// The server doesn't say whether it made the cover itself, so this only knows about covers chosen here.
     var hasOwnCover: Bool?
 
-    /// Nil shows the first song's cover.
     var shownCover: String? {
         switch coverChange {
         case .chosen(let id): id
@@ -90,7 +86,6 @@ final class Playlists {
         return new.id
     }
 
-    /// Skips songs already in it.
     func add(_ tracks: [Track], to id: UUID) {
         edit(id) { playlist in playlist.songs += tracks.map(\.id).filter { !playlist.songs.contains($0) } }
     }
@@ -105,7 +100,6 @@ final class Playlists {
         saved.all[index] = edited
     }
 
-    /// Doesn't count as an edit, because it can't clash with one on the server.
     func changeCover(_ id: UUID, _ change: Playlist.CoverChange) {
         guard self[id]?.isReadOnly == false else { return }
         update(id) { ($0.coverChange, $0.hasOwnCover) = (change, change != .removed) }
@@ -117,7 +111,6 @@ final class Playlists {
         saved.all.removeAll { $0.id == id }
     }
 
-    /// For imported files that turned out to be songs the server has.
     func replace(_ ids: [String: String]) {
         for playlist in saved.all where playlist.songs.contains(where: { ids[$0] != nil }) {
             edit(playlist.id) { $0.songs = $0.songs.map { ids[$0] ?? $0 } }
@@ -128,7 +121,6 @@ final class Playlists {
         saved = Saved(all: saved.all.filter { $0.serverID == nil })
     }
 
-    /// `isCurrent` turns false when the account changes, and everything after that is dropped.
     func sync(with server: Server, while isCurrent: () -> Bool) async throws {
         needsAnotherPass = true
         guard !isSyncing else { return }
@@ -166,14 +158,12 @@ final class Playlists {
             }
             if playlist.serverID == nil, songs.isEmpty { continue }
             do {
-                // A new playlist has no description on the server yet.
                 let comment = playlist.isCommentUnsent == true || playlist.serverID == nil ? playlist.comment : nil
                 let reply = if let id = playlist.serverID { try await server.replacePlaylist(id, name: playlist.name, comment: comment, songs: songs) }
                     else { try await server.createPlaylist(playlist.name, comment: comment, songs: songs) }
                 guard isCurrent() else { return }
                 sent.insert(reply.id)
                 if self[playlist.id] == nil {
-                    // Deleted while it was being sent.
                     saved.deleted.insert(reply.id)
                     needsAnotherPass = true
                 }
@@ -193,7 +183,6 @@ final class Playlists {
         for there in listed.values where !sent.contains(there.id) {
             let mine = saved.all.first { $0.serverID == there.id }
             if let mine {
-                // These come with the list, and a cover can change without a new date.
                 update(mine.id) {
                     $0.adopt(cover: there.coverArt)
                     if $0.isCommentUnsent != true { $0.comment = there.comment }
@@ -229,7 +218,6 @@ final class Playlists {
             var picture: Data?
             if case .chosen(let cover) = change {
                 picture = try? Data(contentsOf: Storage.artworkFile(cover))
-                // Without the picture there is nothing to send, now or later.
                 guard picture != nil else { update(playlist.id) { $0.coverChange = nil }; continue }
             }
             do {
@@ -238,7 +226,6 @@ final class Playlists {
                 try await server.setCover(id, picture, token: login)
             } catch Server.Failure.rejected(let reason) {
                 guard isCurrent() else { return }
-                // The picture stays on the phone.
                 problem = "Couldn't change the cover of \(playlist.name) on the server: \(reason)"
             }
             // The new cover moved the date, which would look like someone else's change.

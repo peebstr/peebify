@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// A sheet with a close button. Screens inside can also be pushed from Settings.
 struct Sheet<Content: View>: View {
-    /// Asks before closing would lose them.
     var hasChanges = false
     @ViewBuilder let content: Content
 
@@ -111,8 +109,6 @@ extension View {
     /// For pages opened inside a sheet, which iOS makes grey.
     func blackPage() -> some View { containerBackground(.black, for: .navigation) }
 
-    /// What every tab has at the top: settings, and no title, since the tab bar says where you are.
-    /// The name still shows when you hold a back button, and VoiceOver reads it.
     func tabRoot(_ name: String) -> some View {
         navigationTitle(name).navigationBarTitleDisplayMode(.inline).toolbar(removing: .title).modifier(SettingsButton())
     }

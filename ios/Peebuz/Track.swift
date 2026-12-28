@@ -13,7 +13,6 @@ struct Track: Codable, Hashable, Identifiable {
     var format: String
     var bitDepth = 0
     var sampleRate = 0
-    /// kbps
     var bitRate = 0
     var coverID: String?
     var created: Date?
@@ -21,7 +20,6 @@ struct Track: Codable, Hashable, Identifiable {
     var genres: [String]?
     var year: Int?
 
-    /// The year of "2020" or "2020-02-19".
     static func year(_ text: String?) -> Int? { text.flatMap { Int($0.prefix(4)) }.flatMap { $0 > 0 ? $0 : nil } }
 
     static func clock(_ seconds: Double) -> String {
@@ -48,7 +46,6 @@ struct Track: Codable, Hashable, Identifiable {
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// "FLAC · 24-bit · 96 → 48 kHz" when it's played at a lower rate than its own. A higher one loses nothing, so it's only there on request.
     func quality(playedAt rate: Int, showsHigher: Bool) -> String {
         guard rate > 0, sampleRate > 0, rate < sampleRate || showsHigher && rate > sampleRate else { return quality }
         return quality.replacing(Self.kHz(sampleRate), with: "\(Self.number(sampleRate)) → \(Self.kHz(rate))")
@@ -59,13 +56,11 @@ struct Track: Codable, Hashable, Identifiable {
         return "\(bitDepth)/\(Self.number(sampleRate))"
     }
 
-    /// Includes the album artist, so a song is found whenever its album is.
     func matches(_ words: [Substring]) -> Bool {
         let line = [title, artist, album, albumArtist].joined(separator: " ")
         return words.allSatisfy { line.localizedStandardContains($0) }
     }
 
-    /// Whose page to open: the album's artist for "A feat. B", otherwise the song's own.
     var mainArtist: String {
         let rest = artist.dropFirst(albumArtist.count).first
         return !albumArtist.isEmpty && artist.hasPrefix(albumArtist) && rest?.isLetter != true ? albumArtist : artist
@@ -82,7 +77,6 @@ struct Track: Codable, Hashable, Identifiable {
     }
 }
 
-/// Details you changed for an imported song.
 struct Edit: Codable, Equatable {
     var title, artist, album, albumArtist: String
     var disc, number: Int
@@ -107,7 +101,6 @@ struct Played: Codable, Equatable {
     let track: Track
     let start: Date
 
-    /// Newest first. The same song twice in a row is listed once.
     static func adding(_ track: Track, at start: Date, to history: [Played]) -> [Played] {
         history.first?.track.id == track.id ? history : Array(([Played(track: track, start: start)] + history).prefix(500))
     }
@@ -124,7 +117,6 @@ enum Order: String, CaseIterable {
         }
     }
 
-    /// Songs with the letter each part starts with, for the index beside the list. Expects them in album order.
     func parts(_ tracks: [Track]) -> (tracks: [Track], parts: [Part]) {
         func name(_ track: Track) -> String { self == .artist ? track.albumArtist : track.title }
         guard self != .newest else {
@@ -156,7 +148,6 @@ enum Order: String, CaseIterable {
 
 struct Genre: Hashable { let name: String, count: Int }
 
-/// Someone with an album, or only with songs on other people's.
 struct Artist: Identifiable {
     var id: String { name }
     let name: String
@@ -199,13 +190,11 @@ struct Album: Identifiable, Hashable {
 
     var created: Date { tracks.compactMap(\.created).max() ?? .distantPast }
 
-    /// The song whose quality most of the album shares.
     var typical: Track {
         let counts = Dictionary(grouping: tracks, by: \.badge).mapValues(\.count)
         return tracks.max { counts[$0.badge]! < counts[$1.badge]! } ?? tracks[0]
     }
 
-    /// "2020 · 14 songs · 56 min"
     var details: String {
         [year.map(String.init), tracks.details].compactMap { $0 }.joined(separator: " · ")
     }

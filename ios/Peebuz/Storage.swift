@@ -17,13 +17,11 @@ enum Storage {
     static let known = URL.applicationSupportDirectory.appending(path: "imported.json")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 
-    /// The start of an imported FLAC file as it was before you edited it.
     static func original(_ path: String) -> URL {
         let name = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
         return URL.applicationSupportDirectory.appending(path: "Originals/" + name)
     }
 
-    /// For a file that's deleted right after use.
     static func temporary(_ type: String) -> URL { FileManager.default.temporaryDirectory.appending(path: "Peebuz-\(UUID().uuidString).\(type)") }
 
     /// What's left if iOS closed the app in the middle of something. URLSession names its unfinished files itself.
@@ -80,7 +78,6 @@ extension Storage {
 }
 
 extension UIImage {
-    /// The middle of a photo as a square JPEG, small enough for any server.
     @concurrent nonisolated static func cover(from photo: Data) async -> Data? {
         guard let image = UIImage(data: photo) else { return nil }
         let side = min(image.size.width, image.size.height), scale = min(1000, side) / side
@@ -104,7 +101,6 @@ enum Artwork {
     }()
     private static var loading: [String: Task<Data?, Never>] = [:]
 
-    /// A cover that's already loaded, without waiting.
     static func ready(_ coverID: String?, points: CGFloat) -> UIImage? {
         coverID.flatMap { cache.object(forKey: "\($0)@\(Int(points))" as NSString) }
     }

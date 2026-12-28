@@ -70,7 +70,6 @@ struct StorageView: View {
         .overlay { if usage == nil { ProgressView() } }
         .navigationTitle("Storage")
         .navigationBarTitleDisplayMode(.inline)
-        // Songs can also be deleted from their info, or finish downloading.
         .task(id: [library.tracks.count, library.duplicates.count, library.downloads.saved.count]) { await measure() }
     }
 

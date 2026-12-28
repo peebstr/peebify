@@ -25,17 +25,14 @@ extension View {
 }
 
 extension View {
-    /// A list on the black background, with rows that look like the rest of the app.
     func songList() -> some View { listStyle(.plain).scrollContentBackground(.hidden).listSectionSpacing(0).environment(\.defaultMinListHeaderHeight, 0) }
 
-    /// Beside an index of letters, the rows need more room on the right.
     func plainRow(besideIndex: Bool = false) -> some View {
         listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(.init(top: 7, leading: 16, bottom: 7, trailing: besideIndex ? 28 : 16))
     }
 }
 
 extension View {
-    /// The title of a page in a tab. With a header that already says it, the title waits until you scroll past.
     func pageTitle(_ title: String, belowHeader: Bool = false) -> some View { modifier(PageTitle(title: title, belowHeader: belowHeader)) }
 }
 
@@ -75,7 +72,6 @@ struct RowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.6 : 1) }
 }
 
-/// At the largest text sizes a long title would wrap below its icon.
 struct RoomyLabelStyle: LabelStyle {
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -87,7 +83,6 @@ struct RoomyLabelStyle: LabelStyle {
 extension View {
     func sectionTitle() -> some View { font(.mono(.title2, .bold)).accessibilityAddTraits(.isHeader) }
 
-    /// One line, or two at the largest text sizes, where one would show only a word.
     func nameLines() -> some View { modifier(NameLines()) }
 }
 
@@ -97,7 +92,6 @@ private struct NameLines: ViewModifier {
     func body(content: Content) -> some View { content.lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
 }
 
-/// Short facts side by side, or below each other when the text is too large for that.
 struct Facts<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let content: Content
@@ -122,9 +116,7 @@ extension ButtonStyle where Self == IconButtonStyle {
 }
 
 enum Style {
-    /// The song that's playing, and things that are on.
     static let accent = Color(red: 0.77, green: 0.71, blue: 1)
-    /// For thin icons, which look darker than text.
     static let brightAccent = Color(red: 0.84, green: 0.76, blue: 1)
 
     @MainActor static func apply() {

@@ -180,7 +180,6 @@ struct AlbumGrid: View {
 struct AlbumCell: View {
     let album: Album
     var showsQuality = true
-    /// Instead of the artist, on the artist's own page.
     var showsYear = false
 
     var body: some View {
@@ -238,7 +237,6 @@ struct AlbumView: View {
     let shown: Album
 
     var body: some View {
-        // The library may have changed since this opened.
         let album = shown.tracks.lazy.compactMap(library.album).first ?? shown
         let typical = library.asPlayed(album.typical)
         let discs = album.discs
@@ -298,7 +296,6 @@ private struct ArtistButton: View {
             .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        // Easier to hit, without moving anything.
         .padding(.vertical, -12)
         .accessibilityHint("Opens the artist")
     }
@@ -326,7 +323,6 @@ struct SearchView: View {
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search your library")
             .searchFocused($isTyping)
             .onChange(of: text) { if text.isBlank { selection.stop() } }
-            // The keyboard would cover the player.
             .onChange(of: player.index) { isTyping = false }
             .onChange(of: player.current?.id) { isTyping = false }
         }

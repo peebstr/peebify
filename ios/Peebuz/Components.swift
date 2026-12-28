@@ -26,7 +26,6 @@ struct Cover: View {
     }
 }
 
-/// What a screen shows when it has nothing to show.
 struct Blank<Actions: View>: View {
     let title: String
     let icon: String
@@ -46,7 +45,6 @@ extension Blank where Actions == EmptyView {
     init(_ title: String, _ icon: String, _ text: String = "") { self.init(title: title, icon: icon, text: text) { EmptyView() } }
 }
 
-/// One line that slides along to show the rest when it doesn't fit.
 struct SlidingText: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var width = 0.0
@@ -86,7 +84,6 @@ struct PlayingIcon: View {
     }
 }
 
-/// Apart from the rows, so they aren't redrawn as it moves.
 private struct DownloadProgress: View {
     @Environment(Library.self) private var library
     let tracks: [Track]
@@ -124,7 +121,6 @@ struct Badge: View {
 }
 
 struct TrackRow: View {
-    /// What most songs on an album page have in common. Rows only show what's different.
     struct Usual: Equatable { let artist, badge: String }
 
     @Environment(Library.self) private var library
@@ -153,7 +149,6 @@ struct TrackRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.title).font(.mono(.body, isCurrent ? .bold : .regular)).foregroundStyle(isCurrent ? Style.accent : .white)
                 if track.artist != usual?.artist { Text(track.artist).font(.mono(.footnote)).foregroundStyle(.secondary) }
-                // Beside the title, large text would leave no room for it.
                 if typeSize.isAccessibilitySize { details }
             }
             .nameLines()
@@ -204,7 +199,6 @@ struct Listed: Identifiable {
 struct TrackRows: View {
     @Environment(Player.self) private var player
     let tracks: [Track]
-    /// Shows only these, but plays on through the rest.
     var range: Range<Int>?
     var usual: TrackRow.Usual?
     var besideIndex = false
@@ -218,7 +212,6 @@ struct TrackRows: View {
     }
 }
 
-/// Plays the song, or picks it while you're selecting.
 struct TrackButton: View {
     @Environment(Library.self) private var library
     @Environment(Selection.self) private var selection: Selection?
@@ -237,7 +230,6 @@ struct TrackButton: View {
 }
 
 extension View {
-    /// Asks first, then deletes imported songs and their files.
     func deletion(of tracks: [Track], isPresented: Binding<Bool>, done: @escaping () -> Void = {}) -> some View {
         modifier(Deletion(tracks: tracks, isPresented: isPresented, done: done))
     }
@@ -281,7 +273,6 @@ struct PlayButtons: View {
     private func action(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             Label(title, systemImage: icon).font(.mono(.headline, .bold)).lineLimit(1).frame(maxWidth: .infinity).padding(.vertical, 13)
-                // Two buttons share the width, and larger text wouldn't fit.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frosted(.rect(cornerRadius: 16), interactive: true)
         }

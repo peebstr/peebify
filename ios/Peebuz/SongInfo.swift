@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Everything about one song, and the things you rarely do with it.
 struct SongInfo: View {
     private enum Check { case none, running(String), done(Inspector.Verdict), failed(String) }
 
@@ -13,7 +12,6 @@ struct SongInfo: View {
     @State private var confirmsDelete = false
     let shown: Track
 
-    /// Follows edits made from here.
     private var track: Track { library.tracks.first { $0.id == shown.id } ?? shown }
 
     var body: some View {
@@ -72,7 +70,6 @@ struct SongInfo: View {
         // The player turns these off for its icons.
         .labelStyle(.automatic)
         .buttonStyle(.automatic)
-        // Closing the sheet stops the download and deletes the file.
         .onDisappear { checking?.cancel() }
         .sheet(isPresented: $isEditing) { EditView(track: track) }
     }
@@ -111,14 +108,12 @@ struct SongInfo: View {
         return hint + " This song is on your server, so checking it downloads \(size(of: track)). The file is deleted afterwards."
     }
 
-    /// The server's size isn't saved, but this comes close.
     private func size(of track: Track) -> String {
         "about " + Int(track.duration * Double(track.bitRate) * 125).formatted(.byteCount(style: .file))
     }
 
     private func start(_ track: Track, _ local: URL?) {
         let server = library.server
-        // Also right after the question above. Otherwise the rule in Settings holds, even if the network changes on the way.
         let onMobileData = library.downloads.mobileData == .allowed || library.downloads.isOnMobileData
         check = .running(local == nil ? "Downloading…" : "Checking…")
         checking = Task {

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A file another user offers.
 struct Find: Identifiable, Hashable, Codable {
     var user: String
     var path: String
@@ -37,14 +36,12 @@ struct Find: Identifiable, Hashable, Codable {
         return words.contains("vinyl") || words.contains("needledrop") || (sampleRate > 48000 && words.contains("lp"))
     }
 
-    /// Letters and digits only, without guests, so different spellings match.
     static func plain(_ text: String) -> String {
         let base = text.replacing(/[\(\[]?\b(feat|ft)\b.*/.ignoresCase(), with: "")
         return String(String.UnicodeScalarView(base.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).unicodeScalars
             .filter(CharacterSet.alphanumerics.contains)))
     }
 
-    /// What the song may be called, going by the file's name.
     var titles: [String] {
         let base = (name as NSString).deletingPathExtension
         let last = base.components(separatedBy: " - ").last ?? base
@@ -58,7 +55,6 @@ struct Find: Identifiable, Hashable, Codable {
         return (isLossless ? bitDepth > 0 : bitRate > 0) && theirs > own
     }
 
-    /// Best quality first, then the larger file, then whoever can send it now, then the faster one.
     static func ranked(_ finds: [Find]) -> [Find] {
         func score(_ find: Find) -> (Int, Int, Int, UInt64) {
             find.isLossless ? (1, find.bitDepth, find.sampleRate, find.size) : (0, find.bitRate, find.sampleRate, find.size)
@@ -119,7 +115,6 @@ struct Find: Identifiable, Hashable, Codable {
         _ = try data.bytes(Int(try data.u32()) * 8)
     }
 
-    /// Reads a search reply that has been unpacked. Keeps only files Peebuz can play.
     static func reply(_ data: Data) throws -> (token: UInt32, finds: [Find]) {
         var data = Unpacker(data)
         let user = try data.string()
@@ -137,7 +132,6 @@ struct Find: Identifiable, Hashable, Codable {
     }
 }
 
-/// Files from one person's folder.
 struct FindGroup: Identifiable {
     let best: Find
     var finds: [Find]
@@ -145,7 +139,6 @@ struct FindGroup: Identifiable {
 
     private static func key(_ find: Find) -> String { find.user + "\u{1F}" + find.folderPath }
 
-    /// Keeps the order of the best file in each folder.
     static func grouped(_ ranked: [Find]) -> [FindGroup] {
         var places: [String: Int] = [:]
         var groups: [FindGroup] = []
@@ -160,18 +153,15 @@ struct FindGroup: Identifiable {
     }
 }
 
-/// How fast a download is going, over the last few seconds.
 struct Meter {
     private static let window = 5.0
     private var points: [(time: Date, bytes: UInt64)] = []
 
     mutating func add(_ bytes: UInt64, at time: Date = .now) {
-        // One older point stays, to measure the full window from.
         while points.count > 1, time.timeIntervalSince(points[1].time) > Self.window { points.removeFirst() }
         points.append((time, bytes))
     }
 
-    /// Bytes a second. Falls to zero when nothing arrives any more.
     func speed(at now: Date = .now) -> Double? {
         guard let first = points.first, let last = points.last, points.count > 1 else { return nil }
         guard now.timeIntervalSince(last.time) < Self.window else { return 0 }
@@ -179,7 +169,6 @@ struct Meter {
     }
 }
 
-/// The songs on this iPhone, as other users see them.
 struct Shares: Sendable {
     struct File: Sendable {
         let url: URL

@@ -1,13 +1,11 @@
 import BackgroundTasks
 import UIKit
 
-/// Asks iOS to keep Peebuz running for its Soulseek downloads, which shows their progress on the lock screen.
 @MainActor
 final class DownloadKeeper {
     private let name: String?
     private var task: BGContinuedProcessingTask?
     private var isRequested = false
-    /// Everything downloaded since the task began, so the progress never goes back.
     private var batch: Set<String> = []
     private var shown = (text: "", at: ContinuousClock.now)
 
@@ -39,7 +37,6 @@ final class DownloadKeeper {
         (task, isRequested, batch) = (nil, false, [])
     }
 
-    /// Call when a download starts, moves or ends.
     func update(_ downloads: [Soulseek.Download]) {
         let active = downloads.filter(\.isActive)
         guard !active.isEmpty else { return finish(success: true) }
@@ -66,7 +63,6 @@ final class DownloadKeeper {
         isRequested = true
         shown = (text, .now)
         let request = BGContinuedProcessingTaskRequest(identifier: name, title: "Downloading from Soulseek", subtitle: text)
-        // If iOS refuses, downloads still run while the app is open.
         try? BGTaskScheduler.shared.submit(request)
     }
 }

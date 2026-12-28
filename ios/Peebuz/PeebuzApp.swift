@@ -71,7 +71,6 @@ struct RootView: View {
         .tabViewBottomAccessory(isEnabled: player.current != nil) {
             MiniPlayer { showsPlayer = true }.matchedTransitionSource(id: "player", in: space)
         }
-        // Above the tab bar and the small player.
         .toasts(inset: player.current == nil ? 72 : 128, isCovered: showsPlayer)
         .fullScreenCover(isPresented: $showsPlayer) {
             PlayerView().navigationTransition(.zoom(sourceID: "player", in: space))

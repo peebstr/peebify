@@ -4,7 +4,6 @@ import Network
 import Observation
 import UIKit
 
-/// A Soulseek client. It runs while the app does, so files are only shared while Peebuz is open or playing.
 @MainActor @Observable
 final class Soulseek {
     enum Status: Equatable { case off, connecting, online, failed(String) }
@@ -41,12 +40,9 @@ final class Soulseek {
     private(set) var account = Keychain.load(Account.self, "soulseek")
     private(set) var finds: [Find] = []
     private(set) var groups: [FindGroup] = []
-    /// Better or more results that came in while you were looking. They would move the others.
     private(set) var fresher: (finds: [Find], groups: [FindGroup])?
     @ObservationIgnored private var isHolding = false
-    /// More than anyone scrolls through.
     nonisolated static let mostShown = 2000
-    /// The server turned down the name or password.
     private(set) var isRejected = false
     private(set) var isSearching = false
     private(set) var downloads = Soulseek.savedDownloads() {
@@ -64,9 +60,7 @@ final class Soulseek {
         }
     }
 
-    /// Keeps downloads going while the app is closed.
     @ObservationIgnored var keeper: DownloadKeeper?
-    /// Which results to show.
     var wanted = UserDefaults.standard.value(Wanted.self, for: "soulseekWanted") ?? Wanted() {
         didSet {
             UserDefaults.standard.save(wanted, for: "soulseekWanted")
@@ -87,26 +81,20 @@ final class Soulseek {
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private let monitor = NWPathMonitor()
-    /// The interface in use, empty without a connection.
     @ObservationIgnored private var network: String?
     @ObservationIgnored private var peers: [String: Link] = [:]
     @ObservationIgnored private var reaching: [String: Task<Link, Error>] = [:]
-    /// Direct connections still being tried, by token.
     @ObservationIgnored private var dialing: Set<UInt32> = []
     @ObservationIgnored private var onlineSince = ContinuousClock.now
-    /// Files arriving now, by download.
     @ObservationIgnored private var transfers: [String: Link] = [:]
     @ObservationIgnored private var addresses = Waiters<String, (host: String, port: UInt16)>()
     @ObservationIgnored private var pierced = Waiters<UInt32, Link>()
     @ObservationIgnored private var answers = Waiters<String, Void>()
-    /// By user and folder, where an empty folder means everything.
     @ObservationIgnored private var catalogs = Waiters<String, Catalog>()
-    /// Files another user is about to send, by user and token.
     @ObservationIgnored private var expected: [String: String] = [:]
     @ObservationIgnored private var shares = Shares()
     @ObservationIgnored private var token = UInt32.random(in: 1...1_000_000)
     @ObservationIgnored private(set) var searchToken: UInt32 = 0
-    /// The search in progress, sent again after a lost connection.
     @ObservationIgnored private var question: Packet?
     @ObservationIgnored private var found: [Find] = []
     @ObservationIgnored private var heard = ContinuousClock.now
@@ -115,13 +103,11 @@ final class Soulseek {
     /// People with search results who couldn't connect here. Popular searches bring thousands.
     @ObservationIgnored private var callers: [Caller] = []
 
-    /// Turns IPv4 addresses into ones this network can reach. Nil when they work as they are.
     @ObservationIgnored private var prefix: Data?
     /// What the connection did, to find out why something failed. No names, addresses or searches, so it can be shared.
     private(set) var log: [String] = []
     @ObservationIgnored private var tally = Tally()
 
-    /// How people with results were reached during a search.
     private struct Tally {
         var asked = 0, reached = 0, came = 0, answered = 0
         var failures: [String: Int] = [:]
@@ -150,8 +136,6 @@ final class Soulseek {
         log.append("\(Date.now.formatted(.dateTime.hour().minute().second())) \(text)")
         if log.count > 300 { log.removeFirst(100) }
     }
-
-    // MARK: Connection
 
     func signIn(_ new: Account) {
         signOut()
@@ -221,7 +205,6 @@ final class Soulseek {
         status = .off
     }
 
-    /// Won't be fixed by trying again.
     private struct Refused: Error { let text: String }
 
     private func dropConnections() {
@@ -246,7 +229,6 @@ final class Soulseek {
         activityChanged()
     }
 
-    /// Asked for again once online.
     private static let disconnected = Download.State.failed("Disconnected")
 
     private func session(_ account: Account, usesSpare: Bool) async throws {
@@ -288,7 +270,6 @@ final class Soulseek {
                 isRejected = !(try message.bool())
                 guard !isRejected else { throw Refused(text: Self.explain(try message.string())) }
                 try Keychain.save(account, "soulseek")
-                // Without a port of its own, Peebuz still connects out to others.
                 let own = try? await listen()
                 let port = own ?? 2234
                 note(own == nil ? "Signed in, but can't take connections" : "Signed in, taking connections on port \(port)")
@@ -305,7 +286,6 @@ final class Soulseek {
                 downloads.filter { $0.state == Self.disconnected }.forEach { download($0.find) }
                 await updateShares()
             } else {
-                // One odd message shouldn't end the session.
                 do { try handle(code, &message) } catch is Unpacker.Malformed {}
             }
         }
@@ -377,8 +357,6 @@ final class Soulseek {
         return token
     }
 
-    // MARK: Other users
-
     private static let visitorLimit = 150
 
     private func listen() async throws -> UInt16 {
@@ -447,7 +425,6 @@ final class Soulseek {
             || catalogs.isWaiting { $0.hasPrefix(user + "\u{1F}") }
     }
 
-    /// Someone who can't reach this iPhone asked it to connect to them.
     private func callBack(_ caller: Caller) async {
         visitors += 1
         defer {
@@ -527,7 +504,6 @@ final class Soulseek {
                     hello.add(UInt32(0))
                     do {
                         try await direct.open()
-                        // They may have connected here in the meantime.
                         guard pierced.isWaiting({ $0 == token }) else { throw Link.Closed() }
                         try await direct.send(hello.framed)
                         if !pierced.finish(token, .success(direct)) { direct.close() }
@@ -653,9 +629,6 @@ final class Soulseek {
         try Find.reply(Zlib.expand(data))
     }
 
-    // MARK: Browsing
-
-    /// Everything a user shares, or one folder of it.
     func browse(_ user: String, folder: String = "") async throws -> Catalog {
         guard status == .online else { throw Link.Closed() }
         let link = try await reach(user, "P")
@@ -665,7 +638,6 @@ final class Soulseek {
             ask.add(folder)
         }
         let data = ask.framed
-        // A long list takes a while to arrive.
         return try await catalogs.wait(for: user + "\u{1F}" + folder, seconds: folder.isEmpty ? 120 : 30) {
             Task { try? await link.send(data) }
         }
@@ -681,8 +653,6 @@ final class Soulseek {
         _ = try data.u32()
         return (try data.string(), try Catalog(user: user, &data))
     }
-
-    // MARK: Search
 
     func search(_ text: String) async {
         let words = text.trimmingCharacters(in: .whitespaces)
@@ -732,7 +702,6 @@ final class Soulseek {
 
     func forgetSearches() { recent = [] }
 
-    /// Once you touch the results, they stay where they are.
     func hold() { if !groups.isEmpty { isHolding = true } }
 
     func showFresher() {
@@ -743,7 +712,6 @@ final class Soulseek {
     private func show(now: Bool = false) async {
         let (token, wanted) = (searchToken, wanted)
         let ranked = await Self.rank(found, wanted)
-        // A newer search or filter shows its own.
         guard token == searchToken, wanted == self.wanted else { return }
         if isHolding, !now { fresher = ranked } else { (finds, groups, fresher) = (ranked.0, ranked.1, nil) }
     }
@@ -752,8 +720,6 @@ final class Soulseek {
         let ranked = Array(Find.ranked(wanted == Wanted() ? finds : finds.filter(wanted.matches)).prefix(mostShown))
         return (ranked, FindGroup.grouped(ranked))
     }
-
-    // MARK: Downloads
 
     func download(_ find: Find) {
         if let index = downloads.firstIndex(where: { $0.id == find.id }) {
@@ -784,7 +750,6 @@ final class Soulseek {
 
     private static let gone = Download.State.failed("No longer on this iPhone")
 
-    /// Songs you deleted aren't failures.
     var failures: [Download] {
         downloads.filter { if case .failed = $0.state { $0.state != Self.gone } else { false } }
     }
@@ -793,7 +758,6 @@ final class Soulseek {
 
     func deleteFromPhone(_ tracks: [Track]) async {
         for track in tracks {
-            // The other copies would take its place in the library.
             for copy in library.duplicates where copy.of == track.id { library.deleteFromPhone(copy.copy) }
             library.deleteFromPhone(track)
         }
@@ -813,14 +777,12 @@ final class Soulseek {
         }
     }
 
-    /// After songs were deleted.
     func checkFiles() { downloads = Self.checked(downloads) }
 
     private func saveDownloads() {
         try? JSONEncoder().encode(downloads).write(to: Storage.soulseek, options: .atomic)
     }
 
-    /// The songs stay in the library.
     func clearFinished() { downloads.removeAll { $0.state == .done } }
 
     func cancel(_ download: Download) {
@@ -889,7 +851,6 @@ final class Soulseek {
         }
     }
 
-    /// Picks up where an earlier try stopped. `progress` returns false once the download was cancelled.
     @concurrent private static func save(_ link: Link, to file: URL, size: UInt64, progress: @MainActor (UInt64) -> Bool) async throws {
         if !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
             FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: nil)
@@ -915,8 +876,6 @@ final class Soulseek {
             }
         }
     }
-
-    // MARK: Sharing
 
     private static let slots = 2
 

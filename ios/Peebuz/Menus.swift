@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Something with songs that you can hold, or open and tap "…". Both show the same menu.
 enum Subject {
     case album(Album), artist(String), playlist(UUID), favorites, mix(Mix), genre(String)
 }
@@ -33,11 +32,9 @@ private struct SubjectMenu: ViewModifier {
     }
 }
 
-/// The "…" of a page.
 struct OptionsMenu: View {
     @State private var open = Opened()
     let subject: Subject
-    /// What the page shows, which can be filtered or older than the library.
     let tracks: [Track]
     let selection: Selection?
     var reorder: (() -> Void)?
@@ -49,18 +46,15 @@ struct OptionsMenu: View {
     }
 }
 
-/// The sheets and questions a menu leads to.
 private struct Opened {
     var isAdding = false, isEditing = false, confirmsRemoval = false, confirmsDelete = false
 }
 
-/// A view of its own, so songs are only gathered when a menu opens.
 private struct SubjectItems: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(Router.self) private var router
     let subject: Subject
-    /// Set on a page, which has its own Play and Shuffle buttons.
     var shown: [Track]?
     var selection: Selection?
     var reorder: (() -> Void)?
@@ -162,10 +156,8 @@ private struct Followups: ViewModifier {
     }
 }
 
-/// Takes a song out of the list it's in.
 struct Removal {
     let title: String
-    /// It deletes the file, so the menu needs no other way to do that.
     var deletes = false
     let action: () -> Void
 }
@@ -176,9 +168,7 @@ extension View {
     }
 }
 
-/// For songs already in the queue, which can only move there.
 struct Queued {
-    /// Not there for the song that's playing or already next.
     var toTop: (() -> Void)?
 }
 
@@ -204,7 +194,6 @@ private struct TrackMenu: ViewModifier {
                     Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext([track]) }.tint(.indigo)
                 }
             }
-            // While selecting, the bar at the bottom has all of this.
             .contextMenu { if !isSelecting { items } }
             .sheet(isPresented: $showsInfo) { SongInfo(shown: track) }
             .sheet(isPresented: $isAdding) { PlaylistPicker(tracks: [track]) }
@@ -246,7 +235,6 @@ private struct TrackMenu: ViewModifier {
         }
         Section {
             if let removal { Button(removal.title, systemImage: removal.deletes ? "trash" : "minus.circle", role: .destructive, action: removal.action) }
-            // Deleting an imported song is in the song info, further from a slip of the finger.
             if removal?.deletes != true, library.downloads.file(track) != nil {
                 Button("Remove download", systemImage: "trash", role: .destructive) { library.downloads.remove([track]) }
             }

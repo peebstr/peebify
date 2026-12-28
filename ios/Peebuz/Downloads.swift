@@ -3,12 +3,10 @@ import Observation
 
 @MainActor @Observable
 final class Downloads: NSObject {
-    /// Whether downloads may use mobile data or a hotspot.
     enum MobileData: String { case ask, allowed, refused }
 
     private(set) var saved: Set<String> = []
     private(set) var active: Set<String> = []
-    /// From 0 to 1, by name. Missing until the server says how big the file is.
     private var progress: [String: Double] = [:]
     var failure: Notice?
     var isOnMobileData = false
@@ -18,7 +16,6 @@ final class Downloads: NSObject {
             if mobileData != oldValue { applyRule() }
         }
     }
-    /// Downloads that need an answer about mobile data first.
     var asking: (tracks: [Track], server: Server)?
     var isWaitingForWiFi: Bool { isOnMobileData && mobileData != .allowed }
     /// What to look up lyrics for once the file is here. shortcut: forgotten if iOS closes the app first, then the lyrics are looked up when opened.
@@ -56,7 +53,6 @@ final class Downloads: NSObject {
             && (type.hasPrefix("audio/") || ["application/ogg", "application/octet-stream"].contains(type))
     }
 
-    /// A song's file outside the library. Whoever asks deletes it.
     @concurrent nonisolated static func temporaryFile(_ track: Track, from server: Server, onMobileData: Bool) async throws -> URL {
         var request = URLRequest(url: server.stream(track))
         request.allowsCellularAccess = onMobileData
@@ -77,7 +73,6 @@ final class Downloads: NSObject {
 
     func isActive(_ track: Track) -> Bool { active.contains(Self.name(track)) }
 
-    /// How much of these songs is downloaded, from 0 to 1.
     func progress(_ tracks: [Track]) -> Double {
         guard !tracks.isEmpty else { return 0 }
         return tracks.reduce(0) { $0 + (file($1) != nil ? 1 : progress[Self.name($1)] ?? 0) } / Double(tracks.count)
@@ -95,13 +90,11 @@ final class Downloads: NSObject {
         }
     }
 
-    /// The answer is kept for the next time.
     func answer(_ choice: MobileData, for asked: (tracks: [Track], server: Server)) {
         mobileData = choice
         start(asked.tracks, from: asked.server)
     }
 
-    /// iOS holds a download back until a network it may use comes along.
     private func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         request.allowsCellularAccess = mobileData == .allowed

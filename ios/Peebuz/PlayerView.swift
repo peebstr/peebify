@@ -124,7 +124,6 @@ struct PlayerView: View {
                         Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65))
                             .frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(.rect)
                     })
-                    // Easier to hit, without moving anything.
                     .padding(.vertical, -11)
                     .allowsHitTesting(album != nil)
                     .accessibilityHint("Opens the artist")
@@ -159,10 +158,8 @@ struct PlayerView: View {
             }
             .font(.mono(.title3))
         }
-        // In line with the cover.
         .padding(.horizontal, 12)
         .padding(.top, 8)
-        // The cover gives way to large text, not the other way around.
         .fixedSize(horizontal: false, vertical: true)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
@@ -181,7 +178,6 @@ struct PlayerView: View {
                         .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
                         .frame(minHeight: 44).contentShape(.rect)
                 }
-                // Easier to hit, without moving anything.
                 .padding(.vertical, -8)
                 .accessibilityIdentifier("quality")
                 .accessibilityHint("Shows or hides the bit rate, and the rate it's converted to")
@@ -212,7 +208,6 @@ struct PlayerView: View {
                             .font(.mono(.title)).foregroundStyle(.black).contentTransition(.symbolEffect(.replace))
                     }
                 }
-                // Most loads are over before the wheel is needed.
                 .animation(.easeInOut(duration: 0.2).delay(player.isBuffering || player.isReconnecting ? 0.3 : 0), value: player.isBuffering || player.isReconnecting)
                 .frame(width: 72, height: 72)
             }
@@ -234,7 +229,6 @@ struct PlayerView: View {
             .sensoryFeedback(.selection, trigger: value)
     }
 
-    /// The cover's colors behind it, fading to black where the controls begin.
     private var backdrop: some View {
         Color.clear
             .overlay {
@@ -252,7 +246,6 @@ struct PlayerView: View {
     }
 }
 
-/// The queue's covers side by side. Swiping to another one plays it.
 private struct CoverPager: View {
     @Environment(Player.self) private var player
     @State private var shown: Int?
@@ -404,13 +397,11 @@ private struct QueueView: View {
                 .font(.mono(.footnote, .bold))
             }
         }
-        // The next song leaves the list when it starts.
         .animation(.default, value: player.index)
         .animation(.default, value: player.isShuffled)
     }
 }
 
-/// Songs you've heard, by day.
 struct HistoryList: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player

@@ -1,13 +1,10 @@
 import Accelerate
 import AVFoundation
 
-/// Looks for lossless files that hold less than their format says. A strong hint, never proof.
 enum Inspector {
     enum Verdict: Codable, Equatable {
         case fine
-        /// Nothing above this many Hz in a file that could hold much more.
         case inflated(Int)
-        /// A sudden stop at this many Hz, as MP3 and AAC leave behind.
         case lossy(Int)
         case padded
         case unclear
@@ -62,7 +59,6 @@ enum Inspector {
         }
 
         guard measured > 0 else { return .unclear }
-        // Average level in dB of each 250 Hz band, where a full-scale tone is 0.
         let scale = pow(2 / Double(size), 2) / Double(measured)
         let bands = (0..<Int(rate / 2 / 250)).map { band -> Double in
             let bins = max(1, Int(Double(band) * 250 / rate * Double(size)))..<min(half, Int(Double(band + 1) * 250 / rate * Double(size)) + 1)
@@ -75,14 +71,12 @@ enum Inspector {
         return verdict
     }
 
-    /// `bands` are 250 Hz wide.
     static func judge(_ bands: [Double], rate: Int) -> Verdict {
         guard bands.count >= 80, (bands[..<40].max() ?? -300) > -90 else { return .unclear }
         func level(_ range: Range<Int>) -> Double {
             let part = bands[range.clamped(to: 0..<bands.count)]
             return part.reduce(0, +) / Double(max(part.count, 1))
         }
-        // The steepest fall over 1 kHz, from 14 kHz up.
         let falls = (56..<min(bands.count - 3, 99)).map { band in (band: band, drop: level(band - 3..<band - 1) - level(band + 1..<band + 3)) }
         if let steepest = falls.max(by: { $0.drop < $1.drop }) {
             let staysLow = (bands[(steepest.band + 2)...].max() ?? 0) < level(steepest.band - 3..<steepest.band - 1) - 15

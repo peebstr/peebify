@@ -1,6 +1,5 @@
 import Foundation
 
-/// Everything in a FLAC file before the sound. Blocks that aren't edited are written back as they were.
 struct FLACHead {
     enum Failure: LocalizedError {
         case unreadable, tooLarge, copyDiffers, otherSong
@@ -18,7 +17,6 @@ struct FLACHead {
     /// Some files start with an ID3 tag.
     private let prefix: Data
     private var blocks: [(kind: UInt8, body: Data)] = []
-    /// Where the sound starts in the file this was read from.
     let size: Int
 
     /// Stricter than `FLACFile`, because a mistake here would damage the song.
@@ -53,7 +51,6 @@ struct FLACHead {
         return data
     }
 
-    /// `others` are tags that say the same in another form, and would be wrong afterwards.
     mutating func set(_ name: String, _ value: String, dropping others: Set<String> = []) throws {
         let index = blocks.firstIndex { $0.kind == 4 }
         var reader = FLACFile.Reader(data: index.map { blocks[$0].body } ?? Self.little(0) + Self.little(0))
@@ -85,7 +82,6 @@ struct FLACHead {
 }
 
 extension FLACHead {
-    /// Writes what differs from `track`, which is how the file reads now. The first time, the old head is kept in `backup`.
     static func write(_ edit: Edit, to file: URL, reading track: Track, backup: URL) throws {
         let data = try Data(contentsOf: file, options: .alwaysMapped)
         let old = try FLACHead(data)
@@ -95,11 +91,9 @@ extension FLACHead {
         if new.title != track.title { try head.set("TITLE", new.title, dropping: ["TITLESORT"]) }
         if new.artist != track.artist { try head.set("ARTIST", new.artist, dropping: ["ARTISTS", "ARTISTSORT", "ARTISTSSORT"]) }
         if new.album != track.album { try head.set("ALBUM", new.album, dropping: ["ALBUMSORT"]) }
-        // Without this tag, the artist counts.
         if new.albumArtist != tags["ALBUMARTIST"] ?? tags["ALBUM_ARTIST"] ?? new.artist {
             try head.set("ALBUMARTIST", new.albumArtist, dropping: ["ALBUM_ARTIST", "ALBUM ARTIST", "ALBUMARTISTS", "ALBUMARTISTSORT", "ALBUMARTISTSSORT"])
         }
-        // "3/12" keeps its total.
         func number(_ value: Int, _ tag: String) -> String { value > 0 ? "\(value)" + (tags[tag]?.drop { $0 != "/" } ?? "") : "" }
         if new.number != track.number { try head.set("TRACKNUMBER", number(new.number, "TRACKNUMBER")) }
         if new.disc != track.disc { try head.set("DISCNUMBER", number(new.disc, "DISCNUMBER")) }
@@ -107,7 +101,6 @@ extension FLACHead {
 
         let bytes = try head.bytes(), before = data.prefix(old.size)
         guard bytes != before else { return }
-        // A backup of another song that had this name is no use.
         if (try? FLACHead(Data(contentsOf: backup)))?.streamInfo != old.streamInfo {
             try FileManager.default.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
             try before.write(to: backup, options: .atomic)
@@ -115,7 +108,6 @@ extension FLACHead {
         try replace(file, data, from: old.size, with: bytes)
     }
 
-    /// Makes the file what it was before the first edit.
     static func restore(_ file: URL, from backup: URL) throws {
         let data = try Data(contentsOf: file, options: .alwaysMapped)
         let head = try FLACHead(data), saved = try Data(contentsOf: backup)

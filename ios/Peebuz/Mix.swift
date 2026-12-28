@@ -5,10 +5,8 @@ struct Plays: Codable, Equatable {
     var last: Date?
 }
 
-/// Play counts, from the server for its songs and kept here for the rest.
 struct PlayCounts: Codable, Equatable {
     var songs: [String: Plays] = [:]
-    /// The newest play the server had told us about.
     var seen: Date?
 
     mutating func add(_ id: String, at date: Date) {
@@ -102,7 +100,6 @@ struct MixView: View {
             }
         }
         .sheet(isPresented: $isSaving) { PlaylistPicker(tracks: tracks ?? []) }
-        // Kept while the screen is open, so songs don't move or vanish as you play them.
         .onAppear { if tracks == nil { tracks = library.tracks(in: mix) } }
     }
 }

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Which tab is open, and how far into it you are.
 @MainActor @Observable
 final class Router {
     enum Place: Hashable { case home, library, soulseek, search }
@@ -9,14 +8,11 @@ final class Router {
     var home = NavigationPath()
     var library = NavigationPath()
     var search = NavigationPath()
-    /// Goes up with every page opened here, so the sheets above the tabs know when to close.
     private(set) var opened = 0
-    /// The album or artist page you're looking at.
     @ObservationIgnored fileprivate var shown: String?
 
     static func key(_ value: some Hashable) -> String? { (value as? Album).map { "album " + $0.id } ?? (value as? String).map { "artist " + $0 } }
 
-    /// Opens an album or artist in the current tab. Soulseek has none, so the library takes over.
     func open(_ value: some Hashable) {
         opened += 1
         if place != .soulseek, let key = Self.key(value), key == shown { return }
@@ -50,7 +46,6 @@ private struct Shown: ViewModifier {
 }
 
 extension View {
-    /// Closes the page when what it shows was deleted or renamed.
     func leaves(when isGone: Bool) -> some View { modifier(Leaving(isGone: isGone)) }
 
     func libraryDestinations() -> some View {

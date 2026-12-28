@@ -20,7 +20,6 @@ final class Player {
     private(set) var output = ""
     private(set) var outputRate = 0
     static let showsHigherKey = "showsHigherRates"
-    /// A stream broke off, and the player is trying to pick it up again.
     private(set) var isReconnecting = false
     var failure: String?
 
@@ -45,7 +44,6 @@ final class Player {
     init(library: Library) {
         self.library = library
         restore()
-        // The player lives as long as the app, so the observer is never removed.
         _ = av.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 1), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -75,18 +73,15 @@ final class Player {
         readOutput()
     }
 
-    /// Without a start, it begins with the first song that can play.
     func play(_ tracks: [Track], at start: Int? = nil, shuffled: Bool = false, bySiri: Bool = false) {
         guard !tracks.isEmpty, start.map(tracks.indices.contains) ?? true else { return }
         let new = shuffled ? tracks.shuffled() : tracks
         guard let first = (shuffled ? nil : start) ?? new.firstIndex(where: library.isPlayable), library.isPlayable(new[first]) else {
             let problem = "Nothing here is on this iPhone, and the server is offline."
-            // Siri says it. Without a song there's no player to show it.
             if bySiri { failure = problem } else { library.say(problem, isProblem: true) }
             return
         }
         (queue, ordered, isShuffled) = (new, tracks, shuffled)
-        // Undo would put songs from the old queue into this one.
         library.toast = nil
         load(first)
         saveQueue()
@@ -137,7 +132,6 @@ final class Player {
         let seek = seeks
         item.seek(to: CMTime(seconds: goal, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
-                // A newer seek or song has its own target.
                 guard let self, seek == self.seeks, item.status == .readyToPlay else { return }
                 self.target = nil
                 self.publishState()
@@ -166,7 +160,6 @@ final class Player {
         prepareNext()
     }
 
-    /// There was no queue to add them to.
     private func start(_ tracks: [Track]) {
         play(tracks)
         if current != nil { library.say("Playing now") }
@@ -184,7 +177,6 @@ final class Player {
         library.say(tracks.count == 1 ? "Added to queue" : "\(tracks.count) songs added to queue")
     }
 
-    /// Plays it now and goes on with the queue after it.
     func playNow(_ track: Track) {
         guard current != nil else { return play([track]) }
         insert([track], at: index + 1)
@@ -197,7 +189,6 @@ final class Player {
         queueChanged()
     }
 
-    /// Takes upcoming songs out, and offers them back.
     func dequeue(_ positions: IndexSet) {
         let removed = positions.filter { queue.indices.contains($0) && $0 != index }.map { ($0, queue[$0]) }
         withAnimation { remove(at: positions) }
@@ -222,10 +213,8 @@ final class Player {
         queueChanged()
     }
 
-    /// After songs were deleted. The one playing keeps going.
     func drop(_ ids: Set<String>) { remove(at: IndexSet(queue.indices.filter { ids.contains(queue[$0].id) })) }
 
-    /// Offsets count from the track after the current one.
     func moveUpcoming(from source: IndexSet, to target: Int) {
         var rest = Array(queue[(index + 1)...])
         let moved = source.map { rest[$0] }
@@ -281,7 +270,6 @@ final class Player {
         let step = time - heard.last
         heard.last = time
         if heard.seconds > 5 { recoveries = 0 }
-        // Seeking doesn't count as listening.
         if step > 0, step < 2 { heard.seconds += step }
         if Int(time) % 10 == 0 { savePlace() }
         guard !heard.isReported, heard.seconds >= Self.countsAsPlayed(duration) else { return }
@@ -334,10 +322,8 @@ final class Player {
     }
 
     private func prepareNext() {
-        // Already playing, but itemChanged has not run yet.
         if let upcoming, upcoming.item === av.currentItem { return }
         let next = repeats == .one ? index : following(wrapping: repeats == .all)
-        // The same song keeps what it has already loaded.
         if let upcoming, let next, upcoming.id == queue[next].id { return self.upcoming = (upcoming.item, next, upcoming.id) }
         if let upcoming { av.remove(upcoming.item) }
         upcoming = nil
@@ -365,7 +351,6 @@ final class Player {
         av.pause()
         av.removeAllItems()
         seeks += 1
-        // Play starts the last song again.
         target = 0
         publishState()
     }
@@ -389,7 +374,6 @@ final class Player {
         isReconnecting = false
     }
 
-    /// Loads a broken stream again from where it stopped, once the server answers.
     private func recover() {
         let position = index
         recoveries += 1

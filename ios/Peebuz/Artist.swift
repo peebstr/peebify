@@ -1,7 +1,6 @@
 import CryptoKit
 import SwiftUI
 
-/// A few lines about an artist and a photo, from TheAudioDB.
 struct ArtistInfo: Codable {
     static let onlineKey = "onlineArtists"
 
@@ -13,7 +12,6 @@ struct ArtistInfo: Codable {
         let artists: [Artist]?
     }
 
-    /// Artists it didn't know since the app opened, so they aren't asked for on every visit.
     @MainActor private static var unknown: Set<String> = []
 
     private static func file(_ name: String) -> URL {
@@ -24,7 +22,6 @@ struct ArtistInfo: Codable {
         (try? Data(contentsOf: file(name))).flatMap { try? JSONDecoder().decode(ArtistInfo.self, from: $0) }
     }
 
-    /// Nil when it's turned off, nobody knows the artist, or the request failed.
     @MainActor static func fetch(_ name: String) async -> ArtistInfo? {
         guard UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true,
               !["Unknown Artist", "Various Artists"].contains(name), !unknown.contains(name) else { return nil }
@@ -40,7 +37,6 @@ struct ArtistInfo: Codable {
         var info = ArtistInfo(text: (found.strBiography ?? found.strBiographyEN ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
         if let link = found.strArtistThumb, let url = URL(string: link + "/medium") {
             info.photo = await load(url)
-            // Without the photo it's worth asking again next time.
             if info.photo == nil { return info }
         }
         try? JSONEncoder().encode(info).write(to: file(name), options: .atomic)
@@ -68,7 +64,6 @@ struct ArtistView: View {
     var body: some View {
         let (albums, guest) = library.music(by: name)
         let tracks = albums.flatMap(\.tracks) + guest
-        // A list, so the songs can be swiped.
         List {
             if let info { about(info).plainRow() }
             PlayButtons(tracks: tracks).plainRow()
@@ -84,7 +79,6 @@ struct ArtistView: View {
         .leaves(when: tracks.isEmpty)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                // Only songs on other people's albums are listed here, so there is little to pick from.
                 OptionsMenu(subject: .artist(name), tracks: tracks, selection: guest.isEmpty ? nil : selection)
                 DownloadButton(tracks: tracks)
             }

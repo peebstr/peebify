@@ -1,7 +1,6 @@
 import Foundation
 import Network
 
-/// One TCP connection, to the server or to another user.
 final class Link: @unchecked Sendable {
     struct Closed: LocalizedError { var errorDescription: String? { "The connection closed." } }
     struct TimedOut: LocalizedError { var errorDescription: String? { "No answer." } }
@@ -30,7 +29,6 @@ final class Link: @unchecked Sendable {
 
     func open(within seconds: Double = 10) async throws {
         try await withCheckedThrowingContinuation { (waiting: CheckedContinuation<Void, Error>) in
-            // Only touched on the queue.
             nonisolated(unsafe) var isDone = false
             connection.stateUpdateHandler = { [connection] state in
                 guard !isDone else { return }
@@ -59,7 +57,6 @@ final class Link: @unchecked Sendable {
         }
     }
 
-    /// Between 1 and `limit` bytes.
     func some(_ limit: Int) async throws -> Data {
         try await withCheckedThrowingContinuation { waiting in
             connection.receive(minimumIncompleteLength: 1, maximumLength: limit) { data, _, _, error in
@@ -98,7 +95,6 @@ final class Link: @unchecked Sendable {
     }
 }
 
-/// Replies that arrive on another connection, or not at all.
 @MainActor
 final class Waiters<Key: Hashable, Value> {
     struct TimedOut: LocalizedError { var errorDescription: String? { "They didn't answer." } }

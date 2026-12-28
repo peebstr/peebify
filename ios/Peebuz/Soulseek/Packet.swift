@@ -36,7 +36,6 @@ struct Unpacker {
         offset = data.startIndex
     }
 
-    /// Everything not read yet.
     var rest: Data { data[offset...] }
 
     mutating func bytes(_ count: Int) throws -> Data {

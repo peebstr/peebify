@@ -8,7 +8,6 @@ final class PlaylistTests: XCTestCase {
     private var playlists: Playlists!
     /// The phone's own account. Used directly, it stands for another app that changes something.
     private var server: Server!
-    /// Real song ids.
     private var a = "", b = "", c = "", d = ""
 
     override func setUp() async throws { playlists = Playlists(file: file) }
@@ -198,7 +197,6 @@ final class PlaylistTests: XCTestCase {
         try await sync()
         XCTAssertEqual(playlists[id]?.shownCover, uploaded)
 
-        // Another app picks a cover.
         let blue = try Data(contentsOf: Storage.artworkFile(try picture(.blue)))
         try await server.setCover(list, blue, token: try await server.webToken())
         let replaced = try await waitForCover(list, otherThan: uploaded)

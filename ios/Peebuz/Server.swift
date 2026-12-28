@@ -31,14 +31,12 @@ struct Server: Codable, Equatable {
 
     func ping() async throws { _ = try await call("ping", timeout: 6) }
 
-    /// Changes whenever the server has rescanned its files. Nil while it is scanning.
     func libraryVersion() async throws -> String? {
         guard let scan = try await call("getScanStatus", timeout: 6).scanStatus, scan.scanning != true, let last = scan.lastScan else { return nil }
         // Raise the number when tracks save something new, so the library loads again.
         return "3 \(url) \(user) \(last) \(scan.count ?? 0)"
     }
 
-    /// An empty query matches every song.
     func allSongs() async throws -> [Reply.Song] {
         let page = 500
         var all: [Reply.Song] = []
@@ -52,7 +50,6 @@ struct Server: Codable, Equatable {
         }
     }
 
-    /// Songs of the albums played since then, and when the newest of those plays was.
     func played(since: Date) async throws -> (songs: [Reply.Song], newest: Date?) {
         let page = 50
         var songs: [Reply.Song] = []
@@ -93,7 +90,6 @@ struct Server: Codable, Equatable {
         return try await playlist(new.id)
     }
 
-    /// Without a comment, the server keeps its own.
     func replacePlaylist(_ id: String, name: String, comment: String?, songs: [String]) async throws -> Reply.Playlist {
         var change = [("playlistId", id), ("name", name)]
         if let comment { change.append(("comment", comment)) }
@@ -120,7 +116,6 @@ struct Server: Codable, Equatable {
         return login.token
     }
 
-    /// Nil goes back to the cover the server makes itself.
     func setCover(_ playlist: String, _ picture: Data?, token: String) async throws {
         var request = URLRequest(url: url.appending(path: "api/playlist/\(playlist)/image"), timeoutInterval: 60)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "X-ND-Authorization")

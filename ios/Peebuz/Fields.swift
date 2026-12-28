@@ -1,7 +1,6 @@
 import PhotosUI
 import SwiftUI
 
-/// A name with its value on the right. Tapping anywhere puts the cursor at the end, where most corrections start.
 struct DetailField: View {
     let name: String
     @Binding var text: String
@@ -19,7 +18,6 @@ struct DetailField: View {
     }
 }
 
-/// Picks a cover from your photos.
 struct CoverPicker: View {
     @Binding var picture: Data?
     @Binding var isLoading: Bool
@@ -38,7 +36,6 @@ struct CoverPicker: View {
                 loading = Task {
                     let loaded = try? await photo.loadTransferable(type: Data.self)
                     let cover = if let loaded { await UIImage.cover(from: loaded) } else { Data?.none }
-                    // Another photo was picked in the meantime.
                     guard !Task.isCancelled else { return }
                     isLoading = false
                     if let cover { picture = cover } else { problem = "This picture couldn't be opened." }

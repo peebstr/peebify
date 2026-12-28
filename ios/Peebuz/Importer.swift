@@ -52,7 +52,6 @@ enum Importer {
         return index.files
     }
 
-    /// Only reads files that are new or have changed. By path.
     static func scan(_ root: URL = Storage.imports, known: [String: Known] = [:]) async -> [String: Known] {
         var found: [String: Known] = [:]
         let base = root.resolvingSymlinksInPath().path(percentEncoded: false)

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Song details from the free database Picard uses. Asked only when you tap the button.
 enum MusicBrainz {
     struct Match: Identifiable, Equatable {
         var id: String { "\(release)/\(disc)/\(number)" }
@@ -50,12 +49,10 @@ enum MusicBrainz {
         enum CodingKeys: String, CodingKey { case id, title, date, media, credit = "artist-credit" }
     }
 
-    /// What is known about a song before looking it up.
     struct Song {
         var title, artist, album: String
         var disc = 1, number = 0, trackCount = 0
         var duration: Double = 0
-        /// The ids Picard writes into files.
         var recording: String?, release: String?
 
         init(title: String, artist: String, album: String, disc: Int, number: Int, duration: Double, tags: [String: String] = [:]) {
@@ -70,14 +67,12 @@ enum MusicBrainz {
         }
     }
 
-    /// The release the file's ids name. Quicker than a search, and MusicBrainz refuses it less often.
     static func exact(_ song: Song) async throws -> Match? {
         guard let release = song.release,
               let data = try await get("release/\(release)", [.init(name: "inc", value: "recordings+artist-credits")]) else { return nil }
         return try match(inRelease: data, for: song)
     }
 
-    /// Nil if the file was moved to another album since it got its ids.
     static func match(inRelease data: Data, for song: Song) throws -> Match? {
         let release = try JSONDecoder().decode(FullRelease.self, from: data)
         guard song.album.isEmpty || similarity(release.title, song.album) > 0.5 else { return nil }
@@ -96,7 +91,6 @@ enum MusicBrainz {
         try await get("recording", [.init(name: "query", value: query(song)), .init(name: "limit", value: "50")]).map { try matches($0, for: song) } ?? []
     }
 
-    /// Every part is optional, so one wrong tag doesn't hide the song.
     static func query(_ song: Song) -> String {
         func escaped(_ text: String) -> String { text.replacing(/[+\-&|!(){}\[\]^"~*?:\\\/]/) { "\\" + $0.output } }
         return [
@@ -107,7 +101,6 @@ enum MusicBrainz {
         ].filter { !$0.1.isEmpty }.map { "\($0):(\(escaped($1)))" }.joined(separator: " ")
     }
 
-    /// Nil if there is no such thing.
     private static func get(_ path: String, _ items: [URLQueryItem]) async throws -> Data? {
         var parts = URLComponents(string: "https://musicbrainz.org/ws/2/" + path)!
         parts.queryItems = items + [.init(name: "fmt", value: "json")]
@@ -128,7 +121,6 @@ enum MusicBrainz {
 
     private static func name(_ credit: [Reply.Credit]?) -> String { (credit ?? []).map { $0.name + ($0.joinphrase ?? "") }.joined() }
 
-    /// The best fit first. Equal ones go by date, the oldest first.
     static func matches(_ data: Data, for song: Song) throws -> [Match] {
         var found: [(match: Match, score: Double)] = []
         for recording in try JSONDecoder().decode(Reply.self, from: data).recordings {
@@ -156,7 +148,6 @@ enum MusicBrainz {
                 found.append((match, parts.reduce(0) { $0 + $1.0 * $1.1 } / parts.reduce(0) { $0 + $1.1 }))
             }
         }
-        // Dozens of pressings of one album look the same here.
         var seen: Set<String> = []
         func year(_ match: Match) -> String { match.year.isEmpty ? "9999" : match.year }
         return found.filter { $0.score >= 0.5 }
@@ -164,7 +155,6 @@ enum MusicBrainz {
             .filter { seen.insert([$0.title, $0.artist, $0.album, "\($0.disc)", "\($0.number)"].joined(separator: "\u{1F}").lowercased()).inserted }
     }
 
-    /// From 0 to 1, by the pairs of letters two names share, so a typo costs little.
     static func similarity(_ a: String, _ b: String) -> Double {
         func plain(_ text: String) -> [Character] {
             text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }

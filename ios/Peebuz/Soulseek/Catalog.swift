@@ -8,7 +8,6 @@ final class Catalog: Hashable, Sendable {
     private let entries: [String: Entry]
     private let children: [String: [String]]
 
-    /// Reads an unpacked list: the number of folders, then each folder with its files.
     init(user: String, _ data: inout Unpacker) throws {
         var entries: [String: Entry] = [:]
         var children: [String: Set<String>] = [:]
@@ -37,7 +36,6 @@ final class Catalog: Hashable, Sendable {
     func folders(in folder: String) -> [String] { children[folder] ?? [] }
     func count(in folder: String) -> Int { entries[folder]?.count ?? 0 }
 
-    /// Only files Peebuz can play.
     func files(in folder: String) -> [Find] {
         guard let entry = entries[folder] else { return [] }
         var data = Unpacker(entry.files)
@@ -48,7 +46,6 @@ final class Catalog: Hashable, Sendable {
         }
     }
 
-    /// The first folder with a choice to make.
     var start: String {
         var folder = ""
         while count(in: folder) == 0, folders(in: folder).count == 1 { folder = folders(in: folder)[0] }

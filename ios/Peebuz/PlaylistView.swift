@@ -175,7 +175,6 @@ struct PlaylistView: View {
 
     private func change(_ edit: (inout Playlist) -> Void) { library.changePlaylists { $0.edit(id, edit) } }
 
-    /// Takes songs out, and offers them back.
     private func remove(_ places: [Int]) {
         guard let songs = library.playlists[id]?.songs else { return }
         let removed = places.sorted().filter(songs.indices.contains).map { ($0, songs[$0]) }

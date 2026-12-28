@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A short note about what just happened. It goes away by itself.
 struct Toast: Identifiable {
     let id = UUID()
     let text: String
@@ -18,7 +17,6 @@ private struct Toasts: ViewModifier {
     @Environment(Library.self) private var library
     let alignment: Alignment
     let inset: CGFloat
-    /// A sheet that leaves this in view shows them instead.
     let isCovered: Bool
 
     func body(content: Content) -> some View {

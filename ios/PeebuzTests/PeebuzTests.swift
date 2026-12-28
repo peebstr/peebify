@@ -100,7 +100,6 @@ final class PeebuzTests: XCTestCase {
         XCTAssertEqual(tracks.first?.number, 1)
         XCTAssertEqual(tracks.first?.importedPath, "Album/1.flac")
 
-        // A file that hasn't changed isn't read again.
         let first = await Importer.scan(root)
         let old = try XCTUnwrap(first["Album/1.flac"])
         var marked = old.track
@@ -382,7 +381,6 @@ final class PeebuzTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
         let player = Player(library: Library())
         let song = track("import:" + name, path: name)
-        // Removing the rest of the queue leaves a last song that had another one lined up.
         player.play([song, song], bySiri: true)
         for _ in 0..<100 where player.time < 0.3 { try await Task.sleep(for: .milliseconds(50)) }
         player.remove(at: [1])
@@ -397,7 +395,6 @@ final class PeebuzTests: XCTestCase {
         for _ in 0..<100 where player.time < 0.3 { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssert(0.3..<3 ~= player.time, "Play starts the song again")
 
-        // With a song left, it goes on.
         player.playNext([song])
         player.seek(to: 7)
         for _ in 0..<100 where player.index == 0 { try await Task.sleep(for: .milliseconds(50)) }
@@ -499,7 +496,6 @@ final class PeebuzTests: XCTestCase {
         XCTAssertFalse(isVinyl("Album HD", 96000))
     }
 
-    /// Random noise, optionally squeezed through a lower rate first.
     private func noise(rate: Double, through lower: Double? = nil, bits: Int = 24) throws -> URL {
         func buffer(_ rate: Double, _ frames: Int) -> AVAudioPCMBuffer {
             let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
@@ -663,7 +659,6 @@ final class PeebuzTests: XCTestCase {
         let tags = ["title=Old \(folder)", "ARTIST=A", "ARTIST=B", "ARTISTSORT=Z", "ALBUM=X", "TRACKNUMBER=1/9", "LYRICS=la=la", "MUSICBRAINZ_TRACKID=m"]
         let original = flac(rate: 44100, bits: 16, samples: 44100, tags: tags, picture: [1, 2, 3]) + sound
         try original.write(to: file)
-        // Tags without sound behind them.
         let cut = flac(rate: 44100, bits: 16, samples: 44100, tags: ["TITLE=Cut \(folder)"])
         try cut.write(to: broken)
         let added = Date(timeIntervalSince1970: 1_600_000_000)

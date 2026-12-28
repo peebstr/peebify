@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Corrects an imported song: in the file if it's a FLAC, otherwise only in Peebuz.
 struct EditView: View {
     @Environment(Library.self) private var library
     @Environment(Soulseek.self) private var soulseek
@@ -15,7 +14,6 @@ struct EditView: View {
     @State private var isBusy = false
     @State private var isLoading = false
     @State private var search: Task<Void, Never>?
-    /// The file's ids gave an answer, so the button now looks for others.
     @State private var isExact = false
     @FocusState private var isTyping: Bool
     @State private var problem: String?
@@ -138,7 +136,6 @@ struct EditView: View {
     private func apply(_ edit: Edit?) {
         Task {
             await library.edit(track, edit, cover: cover)
-            // The file may have a new size.
             await soulseek.updateShares()
         }
     }
@@ -164,7 +161,6 @@ private struct MatchRow: View {
     }
 }
 
-/// Changes what an album's imported songs have in common.
 struct AlbumEditView: View {
     @Environment(Library.self) private var library
     @Environment(Soulseek.self) private var soulseek
@@ -177,7 +173,6 @@ struct AlbumEditView: View {
     @State private var isBusy = false
     @State private var isLoading = false
     @State private var search: Task<Void, Never>?
-    /// The file's ids gave an answer, so the button now looks for others.
     @State private var isExact = false
     @State private var problem: String?
     let album: Album

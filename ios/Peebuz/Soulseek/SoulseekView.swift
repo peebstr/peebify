@@ -181,7 +181,6 @@ struct SoulseekView: View {
     }
 }
 
-/// Fetches a user's folders, then shows them.
 private struct CatalogView: View {
     @Environment(Soulseek.self) private var soulseek
     @Environment(\.places) @Binding private var places
@@ -266,7 +265,6 @@ private struct FolderView: View {
     }
 }
 
-/// The matching files of one folder.
 private struct GroupCard: View {
     @Environment(\.places) @Binding private var places
     @State private var showsAll = false
@@ -313,7 +311,6 @@ private struct GroupCard: View {
     }
 }
 
-/// Whether they can send it now, and how fast they usually are.
 private struct Availability: View {
     let find: Find
 
@@ -328,7 +325,6 @@ private struct Availability: View {
     }
 }
 
-/// Matching against the library is slow, so it's kept apart from rows that change while downloading.
 private struct OwnedLabel: View {
     @Environment(Library.self) private var library
     let find: Find
@@ -346,7 +342,6 @@ private struct FindRow: View {
     @Environment(Soulseek.self) private var soulseek
     @Environment(\.places) @Binding private var places
     let find: Find
-    /// The quality shown above the row, which needn't be repeated.
     var usual: String?
     var isInDownloads = false
     @State private var confirmsStop = false
@@ -505,7 +500,6 @@ struct SoulseekSettings: View {
         switch soulseek.status {
         case .online: Text("Online")
         case .failed(let reason): Text(reason).foregroundStyle(.red)
-        // The button says so.
         case .connecting: EmptyView()
         default: Text("A new name creates an account. Soulseek sends the password unencrypted, so don't reuse one.")
         }

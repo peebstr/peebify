@@ -3,7 +3,6 @@ import Network
 import XCTest
 @testable import Peebuz
 
-/// The parts of a Soulseek server that two clients need to find each other.
 @MainActor
 private final class FakeServer {
     private var users: [String: (link: Link, port: UInt32)] = [:]
@@ -97,7 +96,6 @@ final class SoulseekTests: XCTestCase {
         XCTAssert(check(), "Never happened: \(what)")
     }
 
-    /// Two clients trade a real file over real connections.
     func testTwoClientsShareAFile() async throws {
         let server = FakeServer()
         UserDefaults.standard.set("127.0.0.1:\(try await server.start())", forKey: "soulseekServer")
@@ -122,7 +120,6 @@ final class SoulseekTests: XCTestCase {
         sharer.signIn(.init(user: "sharer", password: "right"))
         try await until("both sign in") { taker.status == .online && sharer.status == .online }
 
-        // What an automatic check would see.
         try await until("nothing shared yet") { server.counts["sharer"]?.files == 0 }
         sharer.isSharing = true
         try await until("the server hears about shared songs") { server.counts["sharer"]?.files ?? 0 > 0 }
@@ -144,13 +141,11 @@ final class SoulseekTests: XCTestCase {
         try await server.message("Please share more files", to: "taker")
         try await until("the message arrives") { taker.messages.first?.text == "Please share more files" }
 
-        // A result, the way another client sends it.
         let track = try XCTUnwrap(library.tracks.first { $0.title == folder })
         let path = "Music\\\(track.albumArtist)\\\(track.album)\\\(folder).caf"
         let size = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: song.path)[.size] as? UInt64)
         let find = Find(user: "sharer", path: path, size: size)
 
-        // Browsing, both ways in.
         let opened = try await taker.browse("sharer", folder: find.folderPath)
         XCTAssertEqual(opened.start, find.folderPath)
         XCTAssertEqual(opened.files(in: opened.start).map(\.id), [find.id])
@@ -185,7 +180,6 @@ final class SoulseekTests: XCTestCase {
         try await until("both sign in") { taker.status == .online && sharer.status == .online }
         for name in ["one", "two", "three"] { taker.download(Find(user: "sharer", path: "Music\\\(name).flac", size: 1)) }
         try await until("they connect back and answer") { taker.downloads.allSatisfy { $0.state == .failed("File not shared.") } }
-        // One connection carries all three.
         XCTAssertEqual(server.callbacks, 1)
     }
 

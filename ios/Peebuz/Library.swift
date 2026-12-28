@@ -4,7 +4,6 @@ import Network
 import Observation
 import SwiftUI
 
-/// Something to tell you about, wherever you are in the app.
 struct Notice {
     let title: String
     var text = ""
@@ -21,7 +20,6 @@ final class Library {
     private(set) var genres: [Genre] = []
     private(set) var isSyncing = false
     private(set) var isOnline = false
-    /// False until the first try to load the library has ended, well or badly.
     private(set) var hasSynced = false
     private(set) var hasNetwork = false
     private(set) var favorites = UserDefaults.standard.value(Set<String>.self, for: "favorites") ?? [] {
@@ -37,21 +35,17 @@ final class Library {
     var notice: Notice?
     var toast: Toast?
     @ObservationIgnored private var hiding: Task<Void, Never>?
-    /// Files copied so far while importing.
     private(set) var importing: (done: Int, total: Int)?
 
     let downloads = Downloads()
     let playlists = Playlists()
 
     private var remote: [Track] = []
-    /// Songs in the Documents folder, by path.
     private var known = Importer.saved()
-    /// Other copies of a song that's already listed, and the song they belong to.
     private(set) var duplicates: [(copy: Track, of: String)] = []
     @ObservationIgnored private var scanning: Task<Void, Never>?
     private var copies: [String: Track] = [:]
     private var byID: [String: Track] = [:]
-    /// By the imported file's path.
     private var edits: [String: Edit] = [:]
     private var albumsByID: [String: Album] = [:]
     @ObservationIgnored private var orders: [Order: [Album]] = [:]
@@ -90,7 +84,6 @@ final class Library {
     func localFile(_ track: Track) -> URL? {
         if let path = importedPath(track) {
             let file = Storage.imports.appending(path: path)
-            // A file the scan hasn't reached yet can still play. A deleted one can't.
             return known[path] != nil || FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) ? file : nil
         }
         return downloads.file(track)
@@ -98,10 +91,8 @@ final class Library {
 
     private func importedPath(_ track: Track) -> String? { track.importedPath ?? copies[track.id]?.importedPath }
 
-    /// The song's file, if it was imported or came from Soulseek.
     func importedFile(_ track: Track) -> URL? { importedPath(track) == nil ? nil : localFile(track) }
 
-    /// An imported copy can have another format than the server's file.
     func asPlayed(_ track: Track) -> Track {
         guard let copy = copies[track.id] else { return track }
         var played = track
@@ -111,7 +102,6 @@ final class Library {
 
     func isPlayable(_ track: Track) -> Bool { localFile(track) != nil || isOnline && !Track.isImported(track.id) }
 
-    /// An artist's albums, newest first, and their songs on other people's.
     func music(by artist: String) -> (albums: [Album], guest: [Track]) {
         let own = albums.filter { $0.artist == artist }, ids = Set(own.map(\.id))
         return (Album.newestFirst(own), tracks.filter { $0.mainArtist == artist && !ids.contains($0.albumID) })
@@ -128,7 +118,6 @@ final class Library {
     }
 
     private func sortedAlbums(by order: Order) -> [Album] {
-        // Read first, so a view that asks is updated when the albums change.
         let titled = albums
         if let done = orders[order] { return done }
         let sorted = order.sorted(titled)
@@ -136,7 +125,6 @@ final class Library {
         return sorted
     }
 
-    /// Whole albums with at least one song that matches.
     func filteredAlbums(by order: Order = .title) -> [Album] {
         let sorted = sortedAlbums(by: order)
         guard filter.isOn else { return sorted }
@@ -148,7 +136,6 @@ final class Library {
 
     func album(of track: Track) -> Album? { byID[track.id].flatMap { albumsByID[$0.albumID] } }
 
-    /// The albums you last played something from.
     func recentAlbums(_ limit: Int = 12) -> [Album] {
         Album.distinct(history.lazy.compactMap { self.album(of: $0.track) }, limit: limit)
     }
@@ -167,7 +154,6 @@ final class Library {
         Task { await send() }
     }
 
-    /// The songs of a playlist that are in the library, with their place in it.
     func entries(_ playlist: Playlist) -> [(index: Int, track: Track)] {
         playlist.songs.enumerated().compactMap { index, id in byID[id].map { (index, $0) } }
     }
@@ -177,7 +163,6 @@ final class Library {
         if isOnline { Task { await syncPlaylists() } }
     }
 
-    /// Nil goes back to the automatic cover.
     func setCover(_ playlist: UUID, _ picture: Data?) {
         if let picture {
             guard let id = saveCover(picture) else { return }
@@ -187,7 +172,6 @@ final class Library {
         }
     }
 
-    /// Whatever fails is sent the next time.
     private func syncPlaylists() async {
         guard let server else { return }
         try? await playlists.sync(with: server) { server == self.server }
@@ -203,7 +187,6 @@ final class Library {
         Task { await send() }
     }
 
-    /// Whatever fails stays in the outbox for the next try.
     private func send() async {
         guard !isSending else { return }
         isSending = true
@@ -224,7 +207,6 @@ final class Library {
         }
     }
 
-    /// Plays from other apps. Servers without this keep the counts from the last full load.
     private func refreshPlays(from server: Server) async {
         guard let seen = plays.seen, let found = try? await server.played(since: seen), server == self.server, !found.songs.isEmpty else { return }
         var counts = plays
@@ -280,7 +262,6 @@ final class Library {
         defer { (isSyncing, hasSynced) = (false, true) }
         do {
             let version = try await server.libraryVersion()
-            // The account can change mid-request.
             guard server == self.server else { return }
             isOnline = true
             if force || remote.isEmpty || version == nil || version != UserDefaults.standard.string(forKey: "libraryVersion") {
@@ -304,7 +285,6 @@ final class Library {
             isOnline = false
             notice = Notice("Your server refused", error)
         } catch {
-            // The server is off.
             isOnline = false
         }
     }
@@ -345,12 +325,10 @@ final class Library {
             say(count == 0 ? "No new audio files found" : "Imported \(count) \(count == 1 ? "file" : "files")")
         } catch {
             notice = Notice("Couldn't import", error)
-            // Some files may have made it.
             await rescan()
         }
     }
 
-    /// With something to undo, it stays a little longer.
     func say(_ text: String, isProblem: Bool = false, undo: (() -> Void)? = nil) {
         let new = Toast(text: text, undo: undo)
         toast = new
@@ -384,7 +362,6 @@ final class Library {
                 let result = await Task.detached { Self.write(waiting, read) }.value
                 problem = problem ?? result.problem
                 found = await Task.detached { await Importer.scan(known: read) }.value
-                // The file has it now, unless you changed it again in the meantime.
                 for path in result.done where edits[path] == waiting[path] { edits[path] = nil }
                 if !result.done.isEmpty { saveEdits() }
             }
@@ -398,7 +375,6 @@ final class Library {
         await task.value
     }
 
-    /// What can't be written stays an edit, which only Peebuz shows.
     nonisolated private static func write(_ edits: [String: Edit], _ known: [String: Importer.Known]) -> (done: [String], problem: Error?) {
         var done: [String] = []
         var problem: Error?
@@ -416,7 +392,6 @@ final class Library {
         track.importedPath.map { edits[$0] != nil || FileManager.default.fileExists(atPath: Storage.original($0).path(percentEncoded: false)) } ?? false
     }
 
-    /// Without an edit, the song gets its first details back.
     func edit(_ track: Track, _ edit: Edit?, cover: Data? = nil) async {
         guard let path = track.importedPath else { return }
         var edit = edit
@@ -428,13 +403,11 @@ final class Library {
         await rescan(restoring: restores ? path : nil, isEditing: true)
     }
 
-    /// Changes what the imported songs of an album share.
     func edit(_ album: Album, title: String, artist: String, cover: Data?) async {
         let id = cover.flatMap(saveCover)
         for track in album.tracks {
             guard let path = track.importedPath else { continue }
             var edit = Edit(track)
-            // Songs by the album's artist follow its new name. Guests keep theirs.
             if track.artist == album.artist { edit.artist = artist }
             (edit.album, edit.albumArtist) = (title, artist)
             if let id { edit.coverID = id }
@@ -461,7 +434,6 @@ final class Library {
         catch { notice = Notice("Couldn't save the details", error) }
     }
 
-    /// Call `rescan` afterwards.
     func deleteFromPhone(_ track: Track) {
         if let path = importedPath(track) {
             do {
@@ -473,7 +445,6 @@ final class Library {
         downloads.remove([track])
     }
 
-    /// The song a stranger's file seems to be, if you have it.
     func owned(_ find: Find) -> Track? {
         if titles == nil { titles = Dictionary(grouping: tracks) { Find.plain($0.title) } }
         let place = Find.plain(find.path)
@@ -492,7 +463,6 @@ final class Library {
     static func search(_ text: String, in tracks: [Track]) -> [Track] {
         let text = text.trimmingCharacters(in: .whitespaces), words = text.split(separator: " ")
         guard !words.isEmpty else { return [] }
-        // Songs called that first, then those that start with it or have it in the title, then the artists' and albums' songs.
         func place(_ track: Track) -> Int {
             if track.title.compare(text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame { return 0 }
             if track.title.range(of: text, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil { return 1 }
@@ -502,7 +472,6 @@ final class Library {
         return (0...3).flatMap { found[$0] ?? [] }
     }
 
-    /// Everything for "some music", otherwise matches with exact titles first and albums in order.
     func tracks(spoken: String) -> [Track] {
         let words = Self.meaningful(spoken)
         guard !words.isEmpty else { return tracks }
@@ -530,7 +499,6 @@ final class Library {
     }
 
     private func replaceRemote(with fresh: [Track]) {
-        // Downloaded tracks stay even if the server drops them.
         let ids = Set(fresh.map(\.id))
         remote = fresh + remote.filter { !ids.contains($0.id) && downloads.file($0) != nil }
         do { try JSONEncoder().encode(remote).write(to: Storage.library, options: .atomic) }
@@ -548,14 +516,12 @@ final class Library {
             favorites.insert(id)
         }
         if copies != merged.copies { copies = merged.copies }
-        // Every return to the app ends up here, usually with nothing new.
         if tracks != merged.tracks {
             (titles, orders) = (nil, [:])
             tracks = merged.tracks
             albums = Album.group(tracks)
             albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
             byID = Dictionary(tracks.map { ($0.id, $0) }) { first, _ in first }
-            // Playlists and the history may name a copy that's no longer listed.
             for (copy, id) in unique.others where byID[copy.id] == nil { byID[copy.id] = byID[id] }
             genres = tracks.reduce(into: [String: Int]()) { counts, track in Set(track.genres ?? []).forEach { counts[$0, default: 0] += 1 } }
                 .map { Genre(name: $0, count: $1) }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }
@@ -563,14 +529,12 @@ final class Library {
         playlists.replace(Dictionary(copies.map { ($1.id, $0) }) { first, _ in first })
     }
 
-    /// Lists the best copy of a song that's there more than once.
     nonisolated static func unique(_ tracks: [Track]) -> (tracks: [Track], others: [(copy: Track, of: String)]) {
         func rank(_ track: Track) -> (Int, Int, Int) { (track.bitDepth, track.sampleRate, track.bitRate) }
         var kept: [Track] = []
         var places: [String: [Int]] = [:]
         var others: [(Track, String)] = []
         for track in tracks {
-            // Without tags, two songs can look the same.
             let place = track.artist == "Unknown Artist" ? nil : places[track.matchKey]?.first { abs(kept[$0].duration - track.duration) <= 2 }
             guard let place else {
                 places[track.matchKey, default: []].append(kept.count)

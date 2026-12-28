@@ -1,6 +1,5 @@
 import Foundation
 
-/// Favorites and plays the server hasn't been told about yet.
 struct Outbox: Codable, Equatable {
     struct Play: Codable, Equatable {
         let id: String
@@ -12,7 +11,6 @@ struct Outbox: Codable, Equatable {
 
     var isEmpty: Bool { favorites.isEmpty && plays.isEmpty }
 
-    /// The server's favorites, with unsent changes and imported files kept as they are here.
     func merged(server: Set<String>, local: Set<String>) -> Set<String> {
         let changed = favorites.filter { $0.value }.keys
         return server.filter { favorites[$0] == nil }.union(changed).union(local.filter(Track.isImported))

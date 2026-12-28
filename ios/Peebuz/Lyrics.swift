@@ -7,13 +7,11 @@ struct Lyrics: Codable, Hashable {
         var text: String
     }
 
-    /// Empty for an instrumental.
     var lines: [Line]
     var isSynced: Bool { lines.first?.time != nil }
 
     init(lines: [Line]) { self.lines = lines }
 
-    /// Reads LRC, or plain text when nothing has a timestamp.
     init(text: String) {
         let rows = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         var offset = 0.0
@@ -43,8 +41,6 @@ struct Lyrics: Codable, Hashable {
 extension Lyrics {
     static let onlineKey = "onlineLyrics"
 
-    /// Prefers synced lyrics over plain ones, and your own over LRCLIB's. Nil when nobody has any.
-    /// `again` ignores saved lyrics, unless nothing else turns up.
     @concurrent static func find(_ track: Track, file: URL?, server: Server?, again: Bool = false) async throws -> Lyrics? {
         let name = SHA256.hash(data: Data(track.id.utf8)).map { String(format: "%02x", $0) }.joined()
         let saved = Storage.lyrics.appending(path: name + ".json")
@@ -93,7 +89,6 @@ enum LRCLIB {
         var exact = song.merging(["album_name": track.album]) { $1 }
         if track.duration >= 1 { exact["duration"] = "\(Int(track.duration.rounded()))" }
         let first = try await fetch(Record.self, "get", exact)?.lyrics
-        // Empty lines are an instrumental, which has nothing better to look for.
         if let first, first.isSynced || first.lines.isEmpty { return first }
         guard track.duration >= 1 else { return first }
         do { return better(first, best(try await fetch([Record].self, "search", song) ?? [], duration: track.duration)) }
@@ -103,7 +98,6 @@ enum LRCLIB {
         }
     }
 
-    /// The exact match, unless only the other one is synced.
     static func better(_ exact: Lyrics?, _ other: Lyrics?) -> Lyrics? { exact == nil || other?.isSynced == true ? other : exact }
 
     /// The length has to match, or a live version or remix would slip in.

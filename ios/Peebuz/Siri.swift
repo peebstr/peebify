@@ -7,7 +7,6 @@ struct SpokenRequest {
     let library: Library
     let player: Player
 
-    /// An empty request resumes what was playing, or shuffles everything.
     func play(_ words: String, shuffled: Bool = false) async throws {
         await library.wake()
         let tracks = library.tracks(spoken: words)
@@ -70,7 +69,6 @@ struct PeebuzShortcuts: AppShortcutsProvider {
 struct SpokenMusic {
     static let defaultQuery = SpokenMusicQuery()
 
-    /// The words Siri heard. Empty means anything.
     let id: String
     var title: String?
 

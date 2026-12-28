@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Songs picked from a list, in the order you picked them.
 @MainActor @Observable
 final class Selection {
     private(set) var isOn = false
@@ -25,7 +24,6 @@ final class Selection {
 }
 
 extension View {
-    /// Lets the song rows inside be picked, and shows what to do with them at the bottom.
     func selecting(_ selection: Selection, from tracks: @autoclosure @escaping () -> [Track], remove: (([Track]) -> Void)? = nil) -> some View {
         environment(selection).safeAreaBar(edge: .bottom) { if selection.isOn { SelectionBar(selection: selection, all: tracks, remove: remove) } }
     }
@@ -45,7 +43,6 @@ private struct SelectionBar: View {
     @State private var isAdding = false
     let selection: Selection
     let all: () -> [Track]
-    /// Takes songs out of the playlist they were picked from.
     let remove: (([Track]) -> Void)?
 
     var body: some View {

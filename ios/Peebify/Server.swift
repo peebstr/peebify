@@ -55,7 +55,7 @@ struct Server: Codable, Equatable {
     func libraryVersion() async throws -> String? {
         guard let scan = try await call("getScanStatus", timeout: 6).scanStatus, scan.scanning != true, let last = scan.lastScan else { return nil }
         // Raise the number when tracks save something new, so the library loads again.
-        return "3 \(url) \(user) \(last) \(scan.count ?? 0)"
+        return "4 \(url) \(user) \(last) \(scan.count ?? 0)"
     }
 
     func allSongs() async throws -> [Reply.Song] {
@@ -86,6 +86,21 @@ struct Server: Codable, Equatable {
             if albums.count < page { return (songs, newest) }
             offset += page
         }
+    }
+
+    /// Navidrome's own API, because the Subsonic one only has these names if the server is set to prefer them.
+    func latinArtists() async throws -> [String: String] {
+        struct Login: Decodable { let token: String }
+        struct Artist: Decodable { let name: String, sortArtistName: String? }
+        var login = URLRequest(url: url.appending(path: "auth/login"), timeoutInterval: 10)
+        login.httpMethod = "POST"
+        login.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        login.httpBody = try JSONEncoder().encode(["username": user, "password": password])
+        let token = try JSONDecoder().decode(Login.self, from: try await Self.session.data(for: login).0).token
+        var list = URLRequest(url: url.appending(path: "api/artist"), timeoutInterval: 30)
+        list.setValue("Bearer \(token)", forHTTPHeaderField: "X-ND-Authorization")
+        let artists = try JSONDecoder().decode([Artist].self, from: try await Self.session.data(for: list).0)
+        return Dictionary(artists.compactMap { artist in artist.sortArtistName.map { (artist.name, $0) } }) { first, _ in first }
     }
 
     func favorites() async throws -> Set<String> {

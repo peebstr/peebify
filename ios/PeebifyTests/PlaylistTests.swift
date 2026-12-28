@@ -213,6 +213,11 @@ final class PlaylistTests: XCTestCase {
         XCTAssertFalse(player.isOn, "It started although it was stopped")
     }
 
+    func testGetsArtistNamesFromNavidrome() async throws {
+        try await connect()
+        _ = try await server.latinArtists()
+    }
+
     func testGoesOnWhenMoreThanTinyRepliesGetThrough() async throws {
         try await connect("NAVIDROME_SLOW")
         try await setSpeed("0")

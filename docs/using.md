@@ -52,6 +52,10 @@ You can also export from there. You get a folder with the songs that are only on
 
 To import it, tap Import an export there and pick the same folder. Peebify adds what's missing and removes nothing, so you can do it twice. Connect your server first, because songs on the server are only named in the export. Songs that aren't found are skipped, and Peebify tells you how many.
 
+## Search
+
+You can type Latin letters to find songs in other scripts: "haruka kanata" finds 遥か彼方. Spaces, accents and long vowels don't matter. Your iPhone works out titles like the romanized lyrics below, so an unusual reading can be missed. Artists are also found by the Latin sort name in your files' tags, if your server is Navidrome and its address starts with https.
+
 ## Lyrics
 
 Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings. If LRCLIB only has them for a version of another length, Peebify says so and lets you use them anyway. If the lyrics are wrong or not synced, the player's menu can look them up again.

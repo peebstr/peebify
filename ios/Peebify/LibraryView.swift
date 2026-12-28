@@ -315,8 +315,8 @@ struct SearchFound: Sendable {
         let words = text.split(separator: " ")
         return SearchFound(
             text: text, songs: Library.search(text, in: tracks),
-            albums: albums.filter { album in words.allSatisfy { "\(album.title) \(album.artist)".localizedStandardContains($0) } },
-            artists: Artist.all(in: albums).filter { artist in words.allSatisfy(artist.name.localizedStandardContains) }
+            albums: albums.filter { album in LatinSearch.finds(words, in: [album.title, album.artist]) },
+            artists: Artist.all(in: albums).filter { artist in LatinSearch.finds(words, in: [artist.name]) }
         )
     }
 }
@@ -405,7 +405,7 @@ private struct SearchResults: View {
     var body: some View {
         let (text, results, albums, artists) = (found.text, found.songs, found.albums, found.artists)
         let words = text.split(separator: " ")
-        let playlists = library.playlists.all.filter { playlist in words.allSatisfy(playlist.name.localizedStandardContains) }
+        let playlists = library.playlists.all.filter { playlist in LatinSearch.finds(words, in: [playlist.name]) }
         List {
             if !artists.isEmpty {
                 Section {

@@ -305,6 +305,8 @@ final class Library {
                 for song in songs { counts.songs[song.id] = song.plays }
                 counts.seen = songs.compactMap(\.played).max() ?? .distantPast
                 plays = counts
+                // This login needs the password itself, which plain HTTP would show to others on the network.
+                if server.url.scheme == "https", let artists = try? await server.latinArtists(), server == self.server { LatinSearch.learn(artists) }
                 UserDefaults.standard.set(version, forKey: "libraryVersion")
             }
             await send()
@@ -634,10 +636,14 @@ final class Library {
     nonisolated static func search(_ text: String, in tracks: [Track]) -> [Track] {
         let text = text.trimmingCharacters(in: .whitespaces), words = text.split(separator: " ")
         guard !words.isEmpty else { return [] }
+        let plain = LatinSearch.plain(text)
         func place(_ track: Track) -> Int {
             if track.title.compare(text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame { return 0 }
             if track.title.range(of: text, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil { return 1 }
-            return words.allSatisfy(track.title.localizedStandardContains) ? 2 : 3
+            let latin = LatinSearch.latin(track.title)
+            if !latin.isEmpty, !plain.isEmpty, (latin + "|").contains("|\(plain)|") { return 0 }
+            if !latin.isEmpty, !plain.isEmpty, latin.contains("|\(plain)") { return 1 }
+            return LatinSearch.finds(words, in: [track.title]) ? 2 : 3
         }
         let found = Dictionary(grouping: tracks.filter { $0.matches(words) }, by: place)
         return (0...3).flatMap { found[$0] ?? [] }

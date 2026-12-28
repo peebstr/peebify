@@ -862,6 +862,24 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(Library.search("  ", in: songs), [])
     }
 
+    @MainActor
+    func testSearchFindsOtherScriptsInLatinLetters() async {
+        LatinSearch.learn(["米津玄師": "Yonezu, Kenshi", "さユり": "Sayuri", "LiSA": "LiSA"])
+        defer { LatinSearch.learn([:]) }
+        let songs = [made("春雷", "米津玄師", album: "BOOTLEG"), made("遥か彼方", "A"), made("指望遠鏡(アニメ)", "B"), made("残酷な天使のテーゼ", "高橋洋子"), made("사랑해", "C"),
+                     made("レイメイ", "さユり×D"), made("Haruka", "E")]
+        func found(_ text: String) -> [String] { Library.search(text, in: songs).map(\.title) }
+        for (text, title) in [
+            ("shunrai", "春雷"), ("chunlei", "春雷"), ("kenshi yonezu", "春雷"), ("yonezu shunrai", "春雷"), ("harukakanata", "遥か彼方"), ("bouenkyou", "指望遠鏡(アニメ)"),
+            ("teze", "残酷な天使のテーゼ"), ("yoko takahashi", "残酷な天使のテーゼ"), ("Saranghae", "사랑해"), ("sayuri", "レイメイ"), ("春", "春雷"), ("米津 shunrai", "春雷"),
+        ] { XCTAssertEqual(found(text), [title], text) }
+        XCTAssertEqual(found("haruka"), ["Haruka", "遥か彼方"])
+        XCTAssertEqual(found("!"), [])
+        let all = await SearchFound.find("yonezu", tracks: songs, albums: Album.group(songs))
+        XCTAssertEqual(all.artists.map(\.name), ["米津玄師"])
+        XCTAssertEqual(all.albums.count, 1)
+    }
+
     func testSearchFindsAlbumsAndArtists() async {
         let tracks = [track("1", title: "Night"), track("2", title: "Other")]
         let found = await SearchFound.find("b", tracks: tracks, albums: Album.group(tracks))

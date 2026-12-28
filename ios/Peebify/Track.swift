@@ -56,10 +56,7 @@ struct Track: Codable, Hashable, Identifiable {
         return "\(bitDepth)/\(Self.number(sampleRate))"
     }
 
-    func matches(_ words: [Substring]) -> Bool {
-        let line = [title, artist, album, albumArtist].joined(separator: " ")
-        return words.allSatisfy { line.localizedStandardContains($0) }
-    }
+    func matches(_ words: [Substring]) -> Bool { LatinSearch.finds(words, in: [title, artist, album, albumArtist]) }
 
     var mainArtist: String {
         let rest = artist.dropFirst(albumArtist.count).first

@@ -49,7 +49,9 @@ final class Library {
     private var edits: [String: Edit] = [:]
     private var albumsByID: [String: Album] = [:]
     @ObservationIgnored private var orders: [Order: [Album]] = [:]
-    @ObservationIgnored private var titles: [String: [Track]]?
+    private var titles: [String: [Track]] = [:]
+    @ObservationIgnored private var indexed: Int?
+    private(set) var revision = 0
     @ObservationIgnored private var isSending = false
     @ObservationIgnored private let network = NWPathMonitor()
     @ObservationIgnored private var check: Task<Void, Never>?
@@ -495,11 +497,19 @@ final class Library {
         )
     }
 
+    func indexTitles() async {
+        guard indexed != revision else { return }
+        let (now, all) = (revision, tracks)
+        let found = await Self.titles(all)
+        if now == revision { (titles, indexed) = (found, now) }
+    }
+
+    @concurrent private static func titles(_ tracks: [Track]) async -> [String: [Track]] { Dictionary(grouping: tracks) { Find.plain($0.title) } }
+
     func owned(_ find: Find) -> Track? {
-        if titles == nil { titles = Dictionary(grouping: tracks) { Find.plain($0.title) } }
         let place = Find.plain(find.path)
         for title in find.titles {
-            let match = titles?[title]?.first { track in
+            let match = titles[title]?.first { track in
                 (find.duration == 0 || track.duration == 0 || abs(Double(find.duration) - track.duration) <= 3)
                     && [track.albumArtist, track.artist, track.album].contains { !Find.plain($0).isEmpty && place.contains(Find.plain($0)) }
             }
@@ -510,7 +520,7 @@ final class Library {
 
     func search(_ text: String) -> [Track] { Self.search(text, in: tracks) }
 
-    static func search(_ text: String, in tracks: [Track]) -> [Track] {
+    nonisolated static func search(_ text: String, in tracks: [Track]) -> [Track] {
         let text = text.trimmingCharacters(in: .whitespaces), words = text.split(separator: " ")
         guard !words.isEmpty else { return [] }
         func place(_ track: Track) -> Int {
@@ -567,7 +577,8 @@ final class Library {
         }
         if copies != merged.copies { copies = merged.copies }
         if tracks != merged.tracks {
-            (titles, orders) = (nil, [:])
+            orders = [:]
+            revision += 1
             tracks = merged.tracks
             albums = Album.group(tracks)
             albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })

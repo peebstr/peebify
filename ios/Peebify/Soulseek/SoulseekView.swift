@@ -14,6 +14,7 @@ struct SoulseekView: View {
     private enum Page: String, CaseIterable { case search = "Search", downloads = "Downloads" }
 
     @Environment(Soulseek.self) private var soulseek
+    @Environment(Library.self) private var library
     @State private var page = Page.search
     @State private var path: [Place] = []
     @State private var text = ""
@@ -42,6 +43,7 @@ struct SoulseekView: View {
             .sheet(isPresented: $showsMessages) { SoulseekMessages() }
         }
         .environment(\.places, $path)
+        .task(id: library.revision) { await library.indexTitles() }
     }
 
     private var signedOut: some View {

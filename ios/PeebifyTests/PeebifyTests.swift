@@ -779,6 +779,15 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(Library.search("  ", in: songs), [])
     }
 
+    func testSearchFindsAlbumsAndArtists() async {
+        let tracks = [track("1", title: "Night"), track("2", title: "Other")]
+        let found = await SearchFound.find("b", tracks: tracks, albums: Album.group(tracks))
+        XCTAssertEqual([found.albums.count, found.artists.count, found.songs.count], [1, 0, 2])
+        let night = await SearchFound.find("night", tracks: tracks, albums: Album.group(tracks))
+        XCTAssertEqual(night.songs.map(\.id), ["1"])
+        XCTAssertTrue(night.albums.isEmpty)
+    }
+
     func testListsGuestsAmongTheArtists() {
         let albums = Album.group([
             made("1", "Zoe"), made("2", "Zoe feat. Al"), made("3", "Guest", album: "Mix", by: "Various Artists"), made("4", "Zoe", album: "Mix", by: "Various Artists"),
@@ -845,6 +854,7 @@ final class PeebifyTests: XCTestCase {
             Find(user: "u", path: path, size: 1, duration: seconds, sampleRate: rate, bitDepth: bits)
         }
         let better = find("Music\\some artist - x\\01-03 - beyonce \(folder.lowercased()) (feat. Z).flac")
+        await reopened.indexTitles()
         XCTAssertEqual(reopened.owned(better)?.id, raw.id)
         XCTAssertTrue(better.isBetter(than: edited))
         XCTAssertFalse(find("x", bits: 16, rate: 44100).isBetter(than: edited))

@@ -301,12 +301,31 @@ private struct ArtistButton: View {
     }
 }
 
+private struct SearchRequest: Equatable { let text: String, revision: Int }
+
+struct SearchFound: Sendable {
+    let text: String
+    let songs: [Track]
+    let albums: [Album]
+    let artists: [Artist]
+
+    @concurrent static func find(_ text: String, tracks: [Track], albums: [Album]) async -> SearchFound {
+        let words = text.split(separator: " ")
+        return SearchFound(
+            text: text, songs: Library.search(text, in: tracks),
+            albums: albums.filter { album in words.allSatisfy { "\(album.title) \(album.artist)".localizedStandardContains($0) } },
+            artists: Artist.all(in: albums).filter { artist in words.allSatisfy(artist.name.localizedStandardContains) }
+        )
+    }
+}
+
 struct SearchView: View {
     @Environment(Library.self) private var library
     @Environment(Router.self) private var router
     @Environment(Player.self) private var player
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var text = ""
+    @State private var found: SearchFound?
     @State private var selection = Selection()
     @FocusState private var isTyping: Bool
 
@@ -314,15 +333,24 @@ struct SearchView: View {
         @Bindable var router = router
         NavigationStack(path: $router.search) {
             Group {
-                if text.isBlank { browse } else { SearchResults(text: text) }
+                if text.isBlank { browse } else if let found { SearchResults(found: found) } else { Color.clear }
             }
             .scrollDismissesKeyboard(.immediately)
-            .selecting(selection, from: library.search(text))
+            .selecting(selection, from: text.isBlank ? [] : found?.songs ?? [])
             .tabRoot("Search")
             .libraryDestinations()
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search your library")
             .searchFocused($isTyping)
-            .onChange(of: text) { if text.isBlank { selection.stop() } }
+            .onChange(of: text) {
+                guard text.isBlank else { return }
+                selection.stop()
+                found = nil
+            }
+            .task(id: SearchRequest(text: text, revision: library.revision)) {
+                guard !text.isBlank else { return }
+                let new = await SearchFound.find(text, tracks: library.tracks, albums: library.albums)
+                if !Task.isCancelled { found = new }
+            }
             .onChange(of: player.index) { isTyping = false }
             .onChange(of: player.current?.id) { isTyping = false }
         }
@@ -370,13 +398,11 @@ private struct SearchResults: View {
     @Environment(Library.self) private var library
     @State private var showsArtists = false
     @State private var showsAlbums = false
-    let text: String
+    let found: SearchFound
 
     var body: some View {
+        let (text, results, albums, artists) = (found.text, found.songs, found.albums, found.artists)
         let words = text.split(separator: " ")
-        let results = library.search(text)
-        let albums = library.albums.filter { album in words.allSatisfy { "\(album.title) \(album.artist)".localizedStandardContains($0) } }
-        let artists = Artist.all(in: library.albums).filter { artist in words.allSatisfy(artist.name.localizedStandardContains) }
         let playlists = library.playlists.all.filter { playlist in words.allSatisfy(playlist.name.localizedStandardContains) }
         List {
             if !artists.isEmpty {

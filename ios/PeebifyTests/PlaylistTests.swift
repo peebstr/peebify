@@ -42,6 +42,89 @@ final class PlaylistTests: XCTestCase {
         Track(id: id, title: id, artist: "", album: "", albumArtist: "", albumID: "", format: "FLAC")
     }
 
+    func testPausingStopsReconnecting() async throws {
+        try await connect()
+        let library = Library(), player = Player(library: library)
+        defer { player.pause(); library.signOut() }
+        try await library.signIn(server)
+        for stop in [{ player.toggle() }, { player.pause() }, { player.next() }] {
+            // The server answers, but it can't send a song it doesn't have.
+            player.play([track("missing")], bySiri: true)
+            for _ in 0..<800 where !player.isReconnecting { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(player.isReconnecting)
+            stop()
+            XCTAssertFalse(player.isReconnecting)
+            try await Task.sleep(for: .seconds(2.5))
+            XCTAssertFalse(player.isOn, "It started again by itself")
+            XCTAssertNil(player.failure)
+        }
+        player.resume()
+        for _ in 0..<200 where !player.isOn { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(player.isOn, "Play has to work after a pause")
+    }
+
+    func testJumpingInAStreamedFLACFetchesTheWholeSong() async throws {
+        try await connect()
+        let found = try await server.allSongs().map(\.asTrack).first { $0.format == "FLAC" }
+        let song = try XCTUnwrap(found)
+        let library = Library(), player = Player(library: library)
+        defer { player.pause(); library.signOut() }
+        try await library.signIn(server)
+        func fetched() -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("Peebify-") && $0.hasSuffix(".flac") }
+        }
+        let before = Set(fetched())
+        func until(_ what: String, _ check: () -> Bool) async throws {
+            for _ in 0..<500 where !check() { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssert(check(), "Never happened: \(what)")
+        }
+
+        player.play([song], bySiri: true)
+        try await until("it streams") { player.time > 1 }
+        XCTAssertEqual(Set(fetched()), before)
+        player.seek(to: 40)
+        XCTAssertEqual(player.time, 40)
+        try await until("it plays on from there") { player.isPlaying && player.time > 40.5 && player.time < 45 }
+        XCTAssertEqual(Set(fetched()).subtracting(before).count, 1)
+        player.seek(to: 20)
+        try await until("the second jump uses the same file") { player.time > 20.5 && player.time < 25 }
+        XCTAssertEqual(Set(fetched()).subtracting(before).count, 1)
+
+        player.play([song, track(a)], bySiri: true)
+        player.next()
+        try await until("another song deletes the file") { Set(fetched()) == before }
+
+        player.play([song], bySiri: true)
+        try await until("it streams again") { player.time > 1 }
+        player.pause()
+        try await until("it pauses") { !player.isOn }
+        player.seek(to: 30)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(player.isOn, "Jumping while paused started it")
+        XCTAssertEqual(player.time, 30)
+        player.resume()
+        try await until("it plays from there") { player.isPlaying && player.time > 30.5 && player.time < 35 }
+    }
+
+    func testAServerCanMoveToANewAddress() async throws {
+        try await connect()
+        let library = Library()
+        defer { library.signOut() }
+        try await library.signIn(server)
+        var id: UUID!
+        library.changePlaylists { id = $0.create("Moved", [track(a), track("import:x")]) }
+        for _ in 0..<200 where library.playlists[id]?.serverID == nil { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNotNil(library.playlists[id]?.serverID)
+
+        let port = try XCTUnwrap(server.url.port)
+        let moved = Server(url: URL(string: "http://localhost:\(port)")!, user: "me", password: "p")
+        try await library.signIn(moved, isSameServer: true)
+        XCTAssertEqual(library.server, moved)
+        XCTAssertEqual(library.playlists[id]?.songs, [a, "import:x"])
+        try await library.signIn(server)
+        XCTAssertNil(library.playlists[id], "another server starts without them")
+    }
+
     func testServerOrderKeepsPhoneOnlySongsInPlace() {
         XCTAssertEqual(Playlist.merged(server: ["b", "a", "c"], local: ["import:0", "a", "import:1", "import:2", "b"]),
                        ["import:0", "b", "a", "import:1", "import:2", "c"])

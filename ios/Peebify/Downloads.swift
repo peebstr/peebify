@@ -59,7 +59,7 @@ final class Downloads: NSObject {
         request.allowsExpensiveNetworkAccess = onMobileData
         let location: URL, response: URLResponse
         do { (location, response) = try await URLSession.shared.download(for: request) } catch {
-            // URLSession keeps the part it has, to resume later. Nothing else here downloads this way.
+            // URLSession keeps the part it has, to resume later. This can also stop another one of these, which can be tried again.
             Storage.clearTemporary(["CFNetworkDownload_"])
             throw error
         }

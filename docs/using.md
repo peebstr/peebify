@@ -2,7 +2,7 @@
 
 ## Playing
 
-If the connection drops, Peebify picks the song up from the same spot when the server answers again. It also remembers the queue and your place in it. Shuffle, repeat, AirPlay and the lock screen controls all work.
+If the connection drops, Peebify picks the song up from the same spot when the server answers again. It also remembers the queue and your place in it. iOS can't jump accurately in a FLAC file it streams, so the first jump in one, or picking it up partway, downloads the whole song first. That copy is deleted when another song starts. Shuffle, repeat, AirPlay and the lock screen controls all work.
 
 In the player, swipe the cover to change songs, and tap the artist or album name to open it.
 

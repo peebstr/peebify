@@ -20,6 +20,10 @@ echo "$sum  $work/navidrome.tar.gz" | shasum -a 256 -c - >/dev/null
 mkdir "$work/music" "$work/bin"
 tar -xzf "$work/navidrome.tar.gz" -C "$work/bin"
 cp /System/Library/Sounds/*.aiff "$work/music"
+# Noise, because silence would be too small to need streaming.
+python3 -c 'import os, sys, wave
+file = wave.open(sys.argv[1], "wb"); file.setparams((1, 2, 44100, 0, "NONE", "")); file.writeframes(os.urandom(88200 * 90))' "$work/long.wav"
+afconvert -f flac -d flac "$work/long.wav" "$work/music/long.flac"
 
 start() { # port, whether covers can be uploaded
   local url="http://127.0.0.1:$1" token

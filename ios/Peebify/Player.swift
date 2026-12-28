@@ -21,7 +21,11 @@ final class Player {
     private(set) var outputRate = 0
     static let showsHigherKey = "showsHigherRates"
     private(set) var isReconnecting = false
+    private(set) var isFetching = false
     var failure: String?
+
+    var isOn: Bool { isPlaying || isReconnecting || isFetching }
+    var isWaiting: Bool { isBuffering || isReconnecting || isFetching }
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
 
@@ -35,10 +39,15 @@ final class Player {
     @ObservationIgnored private var seeks = 0
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var heard = (seconds: 0.0, last: 0.0, since: Date.now, isReported: false)
+    @ObservationIgnored private var startedAt = 0.0
     @ObservationIgnored private var itemObserver: AnyCancellable?
     @ObservationIgnored private weak var lastItem: AVPlayerItem?
     @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored private var recoveries = 0
+    @ObservationIgnored private var fetching: Task<Void, Never>?
+    @ObservationIgnored private var whole: (id: String, file: URL)? {
+        didSet { if let old = oldValue?.file, old != whole?.file { try? FileManager.default.removeItem(at: old) } }
+    }
     @ObservationIgnored private var stall: Task<Void, Never>?
 
     init(library: Library) {
@@ -89,7 +98,13 @@ final class Player {
     }
 
     func toggle() {
-        if isPlaying { av.pause() } else { resume() }
+        if isOn { pause() } else { resume() }
+    }
+
+    func pause() {
+        if isReconnecting || isFetching { unload(at: target ?? heard.last) }
+        av.pause()
+        publishState()
     }
 
     func resume() {
@@ -97,6 +112,15 @@ final class Player {
         guard let item = av.currentItem, item.status != .failed, !isReconnecting else { return load(index, at: target ?? heard.last) }
         activateSession()
         av.play()
+    }
+
+    /// Pressing play loads the song again from here.
+    private func unload(at seconds: Double) {
+        stopRecovering()
+        target = seconds
+        seeks += 1
+        upcoming = nil
+        av.removeAllItems()
     }
 
     func next() {
@@ -127,7 +151,12 @@ final class Player {
         let goal = min(max(0, seconds), duration)
         target = goal
         publishState()
+        if isReconnecting || isFetching { return }
         guard let item = av.currentItem else { return }
+        if needsWholeFile(at: goal) {
+            if isPlaying { load(index, at: goal) } else { unload(at: goal) }
+            return
+        }
         seeks += 1
         let seek = seeks
         item.seek(to: CMTime(seconds: goal, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -269,7 +298,7 @@ final class Player {
         guard let current, isPlaying, target == nil else { return }
         let step = time - heard.last
         heard.last = time
-        if heard.seconds > 5 { recoveries = 0 }
+        if time - startedAt > 5 { recoveries = 0 }
         if step > 0, step < 2 { heard.seconds += step }
         if Int(time) % 10 == 0 { savePlace() }
         guard !heard.isReported, heard.seconds >= Self.countsAsPlayed(duration) else { return }
@@ -288,6 +317,7 @@ final class Player {
         failure = nil
         upcoming = nil
         av.removeAllItems()
+        if let start, needsWholeFile(at: start), let server = library.server { return fetch(queue[position], from: server) }
         guard let item = item(for: queue[position]) else { return failed(nil) }
         activateSession()
         if let start { item.seek(to: CMTime(seconds: start, preferredTimescale: 1000), completionHandler: nil) }
@@ -296,9 +326,37 @@ final class Player {
         av.play()
     }
 
+    /// iOS guesses where to jump to in a streamed FLAC and ignores its seek table. The sound can be a minute off the time it shows.
+    private func needsWholeFile(at seconds: Double) -> Bool {
+        guard seconds >= 1, let current, current.format == "FLAC", whole?.id != current.id else { return false }
+        return library.localFile(current) == nil && library.server != nil
+    }
+
+    private func fetch(_ track: Track, from server: Server) {
+        isFetching = true
+        // Nothing plays meanwhile, so iOS would suspend the app.
+        let extra = UIApplication.shared.beginBackgroundTask()
+        fetching = Task {
+            defer { UIApplication.shared.endBackgroundTask(extra) }
+            do {
+                let file = try await Downloads.temporaryFile(track, from: server, onMobileData: true)
+                guard !Task.isCancelled else { return try FileManager.default.removeItem(at: file) }
+                whole = (track.id, file)
+                load(index, at: target)
+            } catch {
+                guard !Task.isCancelled else { return }
+                isFetching = false
+                failed(error)
+            }
+        }
+    }
+
     private func started(_ item: AVPlayerItem) {
         lastItem = item
-        heard = (0, target ?? 0, .now, false)
+        if whole?.id != current?.id { whole = nil }
+        startedAt = target ?? 0
+        // Only the same song is ever loaded partway in, and it counts as one play.
+        heard = target != nil && heard.seconds > 0 ? (heard.seconds, startedAt, heard.since, heard.isReported) : (0, startedAt, .now, false)
         itemObserver = item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] status in
             guard let self, let item, item === av.currentItem else { return }
             if status == .readyToPlay { target = nil }
@@ -313,11 +371,10 @@ final class Player {
     }
 
     private func item(for track: Track) -> AVPlayerItem? {
-        if let file = library.localFile(track) {
+        if let file = library.localFile(track) ?? (whole?.id == track.id ? whole?.file : nil) {
             return AVPlayerItem(asset: AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
         }
         // Precise timing reads the whole song before it plays. On a slow stream, iOS gives up after 9 seconds and kills the playback service.
-        // shortcut: seeking in some streamed FLACs lands off the time it shows, fix when songs are kept on the phone while they stream.
         return library.server.map { AVPlayerItem(url: $0.stream(track)) }
     }
 
@@ -348,10 +405,12 @@ final class Player {
 
     /// The queue is over. An empty AVQueuePlayer says it's waiting, which looks like a stalled stream, so stop it.
     private func ended() {
+        stopRecovering()
         av.pause()
         av.removeAllItems()
         seeks += 1
         target = 0
+        heard = (0, 0, .now, false)
         publishState()
     }
 
@@ -372,6 +431,9 @@ final class Player {
         recovery?.cancel()
         recovery = nil
         isReconnecting = false
+        fetching?.cancel()
+        fetching = nil
+        isFetching = false
     }
 
     private func recover() {
@@ -433,7 +495,7 @@ final class Player {
             }
         }
         on(center.playCommand) { $0.resume() }
-        on(center.pauseCommand) { $0.av.pause() }
+        on(center.pauseCommand) { $0.pause() }
         on(center.togglePlayPauseCommand) { $0.toggle() }
         on(center.nextTrackCommand) { $0.next() }
         on(center.previousTrackCommand) { $0.previous() }

@@ -23,7 +23,7 @@ struct MiniPlayer: View {
             }
             .accessibilityIdentifier("mini player")
             .accessibilityHint("Opens the player")
-            Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") { player.toggle() }
+            Button(player.isOn ? "Pause" : "Play", systemImage: player.isOn ? "pause.fill" : "play.fill") { player.toggle() }
                 .buttonStyle(.icon)
                 .contentTransition(.symbolEffect(.replace))
             // Collapsed, there's only room for the title.
@@ -200,17 +200,17 @@ struct PlayerView: View {
             Button { player.toggle() } label: {
                 ZStack {
                     Circle().fill(.white)
-                    if player.isBuffering || player.isReconnecting {
+                    if player.isWaiting {
                         ProgressView().tint(.black)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.mono(.title)).foregroundStyle(.black).contentTransition(.symbolEffect(.replace))
                     }
                 }
-                .animation(.easeInOut(duration: 0.2).delay(player.isBuffering || player.isReconnecting ? 0.3 : 0), value: player.isBuffering || player.isReconnecting)
+                .animation(.easeInOut(duration: 0.2).delay(player.isWaiting ? 0.3 : 0), value: player.isWaiting)
                 .frame(width: 72, height: 72)
             }
-            .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            .accessibilityLabel(player.isOn ? "Pause" : "Play")
             Button("Next", systemImage: "forward.fill") { player.next() }.font(.mono(.title)).buttonStyle(.wideIcon)
             mode("Repeat", player.repeats == .one ? "repeat.1" : "repeat", isOn: player.repeats != .off,
                  value: player.repeats == .off ? "Off" : player.repeats == .one ? "One" : "All") { player.cycleRepeat() }

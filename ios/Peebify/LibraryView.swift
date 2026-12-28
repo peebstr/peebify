@@ -178,12 +178,14 @@ struct AlbumGrid: View {
 }
 
 struct AlbumCell: View {
+    @Environment(Router.self) private var router
     let album: Album
     var showsQuality = true
     var showsYear = false
 
     var body: some View {
-        NavigationLink(value: album) {
+        // The artist page has all its albums in one list row, and iOS can follow every link in a row at once.
+        Button { router.open(album) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Cover(id: album.coverTrack.coverID, points: 200)
                     .aspectRatio(1, contentMode: .fit)
@@ -199,10 +201,10 @@ struct AlbumCell: View {
                 .frame(minHeight: 22)
             }
             .nameLines()
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        // The artist page is a list, which would add an arrow.
-        .navigationLinkIndicatorVisibility(.hidden)
+        .accessibilityHint("Opens the album")
         .menu(.album(album))
     }
 }

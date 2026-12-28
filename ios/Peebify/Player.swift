@@ -437,7 +437,11 @@ final class Player {
             return song.item()
         }
         // Precise timing reads the whole song before it plays. On a slow stream, iOS gives up after 9 seconds and kills the playback service.
-        return library.server.map { AVPlayerItem(url: $0.stream(track)) }
+        return library.server.map {
+            // iOS refuses "audio/x-flac" and "audio/mp4a-latm", as gonic calls them.
+            let type = ["FLAC": "audio/flac", "M4A": "audio/mp4"][track.format]
+            return AVPlayerItem(asset: AVURLAsset(url: $0.stream(track), options: type.map { [AVURLAssetOverrideMIMETypeKey: $0] }))
+        }
     }
 
     private func prepareNext() {

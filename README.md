@@ -69,7 +69,7 @@ Set up Navidrome with [their guide](https://www.navidrome.org/docs/installation/
 
 Use HTTPS, because iOS blocks plain HTTP to most addresses. If your server is on Tailscale, [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) gives you an HTTPS address, and the phone has to be connected to Tailscale to reach it.
 
-Playlist covers need Navidrome 0.61 or newer. I only use Navidrome. In a test, [gonic](https://github.com/sentriz/gonic) 0.23 mostly worked: it doesn't tell the bit depth or sample rate, it can't take playlist covers, and FLAC didn't start on mobile data.
+Playlist covers need Navidrome 0.61 or newer. I only use Navidrome. In a test, [gonic](https://github.com/sentriz/gonic) 0.23 mostly worked, but it doesn't tell the bit depth or sample rate, doesn't list AIFF files, and can't take playlist covers.
 
 ## Limits
 

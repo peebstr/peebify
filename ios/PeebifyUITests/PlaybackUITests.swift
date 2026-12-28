@@ -1,11 +1,11 @@
 import XCTest
 
-/// Needs TEST_RUNNER_PEEBUZ_SERVER, _USER and _PASSWORD.
+/// Needs TEST_RUNNER_PEEBIFY_SERVER, _USER and _PASSWORD.
 final class PlaybackUITests: XCTestCase {
     func testStreamDownloadAndPlay() throws {
         continueAfterFailure = false
         let environment = ProcessInfo.processInfo.environment
-        guard let server = environment["PEEBUZ_SERVER"], let user = environment["PEEBUZ_USER"], let password = environment["PEEBUZ_PASSWORD"] else {
+        guard let server = environment["PEEBIFY_SERVER"], let user = environment["PEEBIFY_USER"], let password = environment["PEEBIFY_PASSWORD"] else {
             throw XCTSkip("No test server")
         }
         let app = XCUIApplication()
@@ -57,7 +57,7 @@ final class PlaybackUITests: XCTestCase {
 
     /// Run after the test above, with the server stopped.
     func testPlaysDownloadsOffline() throws {
-        guard ProcessInfo.processInfo.environment["PEEBUZ_OFFLINE"] != nil else { throw XCTSkip("Needs a stopped server") }
+        guard ProcessInfo.processInfo.environment["PEEBIFY_OFFLINE"] != nil else { throw XCTSkip("Needs a stopped server") }
         let app = XCUIApplication()
         app.launch()
         XCTAssert(app.staticTexts["Server offline. Music on this iPhone still plays."].waitForExistence(timeout: 20))

@@ -13,7 +13,7 @@ struct Server: Codable, Equatable {
             switch self {
             case .rejected(let message): message
             case .missing: "The server no longer has this."
-            case .unexpected: "The server sent a reply Peebuz doesn't understand."
+            case .unexpected: "The server sent a reply Peebify doesn't understand."
             }
         }
     }
@@ -21,7 +21,7 @@ struct Server: Codable, Equatable {
     func endpoint(_ name: String, _ query: [String: String] = [:]) -> URL {
         let salt = UUID().uuidString
         let token = Insecure.MD5.hash(data: Data((password + salt).utf8)).map { String(format: "%02x", $0) }.joined()
-        let account = ["u": user, "t": token, "s": salt, "v": "1.16.1", "c": "Peebuz", "f": "json"]
+        let account = ["u": user, "t": token, "s": salt, "v": "1.16.1", "c": "Peebify", "f": "json"]
         return url.appending(path: "rest/\(name).view").appending(
             queryItems: account.merging(query) { $1 }.map { URLQueryItem(name: $0, value: $1) }
         )
@@ -268,7 +268,7 @@ extension Server {
 
 enum Keychain {
     private static func item(_ name: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "Peebuz", kSecAttrAccount: name]
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "Peebify", kSecAttrAccount: name]
     }
 
     static func load<Value: Decodable>(_ type: Value.Type, _ name: String) -> Value? {

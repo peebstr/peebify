@@ -23,7 +23,7 @@ final class Downloads: NSObject {
     @ObservationIgnored private var lyrics: Task<Void, Never>?
 
     @ObservationIgnored private lazy var session: URLSession = {
-        let configuration = URLSessionConfiguration.background(withIdentifier: "com.peebuz.downloads")
+        let configuration = URLSessionConfiguration.background(withIdentifier: "com.peebify.downloads")
         configuration.httpMaximumConnectionsPerHost = 2
         return URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
     }()

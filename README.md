@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/logo.png" width="112" alt=""></p>
 
-<h1 align="center">Peebuz</h1>
+<h1 align="center">Peebify</h1>
 
 <p align="center">A FLAC player for iPhone that streams from your <a href="https://www.navidrome.org">Navidrome</a> server<br>and has <a href="https://www.slsknet.org">Soulseek</a> built in.</p>
 
@@ -25,11 +25,11 @@ The player shows the format, bit depth and sample rate of the file. Tap it, and 
 
 <p align="center"><img src="docs/images/quality.png" width="720" alt="The quality label before and after a tap: 96 kHz, then 96 to 48 kHz"></p>
 
-Peebuz streams your files without transcoding them.
+Peebify streams your files without transcoding them.
 
 ## Find fake lossless files
 
-A FLAC made from an MP3 sounds no better than the MP3. Peebuz looks at the sound itself for the hard cutoff that lossy formats leave behind, and for files saved at a higher rate or depth than they really have.
+A FLAC made from an MP3 sounds no better than the MP3. Peebify looks at the sound itself for the hard cutoff that lossy formats leave behind, and for files saved at a higher rate or depth than they really have.
 
 <p align="center"><img src="docs/images/check.png" width="400" alt="A warning: Likely made from a lossy file, stops at 17 kHz"></p>
 
@@ -39,7 +39,7 @@ The check can be wrong, and it can miss fakes, 320 kbps MP3s above all.
 
 Download songs, albums, playlists, or everything by an artist, or import your own files. When the server is off, the library dims what can't play.
 
-You can still change playlists and favorites, and your plays are still counted. Peebuz sends it all once the server is back. If a playlist was changed in both places, you get both versions. If the connection drops during a song, it picks up from the same spot.
+You can still change playlists and favorites, and your plays are still counted. Peebify sends it all once the server is back. If a playlist was changed in both places, you get both versions. If the connection drops during a song, it picks up from the same spot.
 
 ## The rest
 
@@ -56,10 +56,10 @@ The [guide](docs/using.md) explains each of these.
 
 ## Install
 
-You need iOS 26.1 or later, and a Navidrome server unless you only play files on the phone. Peebuz isn't on the App Store.
+You need iOS 26.1 or later, and a Navidrome server unless you only play files on the phone. Peebify isn't on the App Store.
 
-- With a Mac: open `ios/Peebuz.xcodeproj` in Xcode, pick your team under Signing & Capabilities, and run it on your phone.
-- Without one: download `Peebuz.ipa` from the [latest release](../../releases/latest) and install it with Sideloadly, AltStore or SideStore. They sign it with your Apple ID.
+- With a Mac: open `ios/Peebify.xcodeproj` in Xcode, pick your team under Signing & Capabilities, and run it on your phone.
+- Without one: download `Peebify.ipa` from the [latest release](../../releases/latest) and install it with Sideloadly, AltStore or SideStore. They sign it with your Apple ID.
 
 On a free Apple account, the app stops opening after 7 days unless you refresh it.
 
@@ -75,8 +75,10 @@ Playlist covers need Navidrome 0.61 or newer. Other Subsonic servers might work,
 
 - There is no CarPlay app, and no iPad or Mac version.
 - This is a personal project. I use it on my iPhone with about 100 songs, so I don't know how it does with a big library.
-- iOS doesn't tell apps the bit depth of the output, or how Bluetooth compresses the sound, so Peebuz can't show either.
+- iOS doesn't tell apps the bit depth of the output, or how Bluetooth compresses the sound, so Peebify can't show either.
 
 ## License
 
-[MIT](LICENSE). JetBrains Mono comes with its own [SIL Open Font License](ios/Peebuz/Fonts/JetBrainsMono-OFL.txt).
+[MIT](LICENSE). JetBrains Mono comes with its own [SIL Open Font License](ios/Peebify/Fonts/JetBrainsMono-OFL.txt).
+
+The ideas and decisions are mine. Claude wrote all the code under my direction, and I haven't read every line of it.

@@ -296,7 +296,7 @@ final class Soulseek {
         case "INVALIDPASS": "That name is taken, or the password is wrong."
         case "INVALIDUSERNAME": "That name can't be used."
         case "EMPTYPASSWORD": "Enter a password."
-        case "INVALIDVERSION": "The server no longer accepts this version of Peebuz."
+        case "INVALIDVERSION": "The server no longer accepts this version of Peebify."
         default: "The server refused: \(reason)"
         }
     }
@@ -562,7 +562,7 @@ final class Soulseek {
             if !isBusy(with: user) { throw Link.Closed() }
         case 15:
             var info = Packet(16)
-            info.add("Peebuz, a music player for iPhone. Online while the app is open.")
+            info.add("Peebify, a music player for iPhone. Online while the app is open.")
             info.add(false)
             info.add(UInt32(Self.slots))
             info.add(UInt32(uploads.count))

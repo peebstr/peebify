@@ -51,7 +51,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = com.peebuz.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peebify.app;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -66,7 +66,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = com.peebuz.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peebify.app;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -82,18 +82,18 @@
 			buildConfigurations = (000000000000000000001A01, 000000000000000000001A02);
 			defaultConfigurationName = Release;
 		};
-		000000000000000000001010 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Peebuz.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		000000000000000000001020 = {isa = PBXFileSystemSynchronizedRootGroup; path = Peebuz; sourceTree = "<group>"; };
+		000000000000000000001010 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Peebify.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000001020 = {isa = PBXFileSystemSynchronizedRootGroup; path = Peebify; sourceTree = "<group>"; };
 		000000000000000000001030 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000001040 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000001050 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		000000000000000000001060 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000001A00; buildPhases = (000000000000000000001030, 000000000000000000001040, 000000000000000000001050); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (000000000000000000001020); name = Peebuz; productName = Peebuz; productReference = 000000000000000000001010; productType = "com.apple.product-type.application"; };
+		000000000000000000001060 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000001A00; buildPhases = (000000000000000000001030, 000000000000000000001040, 000000000000000000001050); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (000000000000000000001020); name = Peebify; productName = Peebify; productReference = 000000000000000000001010; productType = "com.apple.product-type.application"; };
 		000000000000000000002A01 = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = com.peebuz.tests;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Peebuz.app/Peebuz";
+				PRODUCT_BUNDLE_IDENTIFIER = com.peebify.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Peebify.app/Peebify";
 				BUNDLE_LOADER = "$(TEST_HOST)";
 			};
 			name = Debug;
@@ -102,8 +102,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = com.peebuz.tests;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Peebuz.app/Peebuz";
+				PRODUCT_BUNDLE_IDENTIFIER = com.peebify.tests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Peebify.app/Peebify";
 				BUNDLE_LOADER = "$(TEST_HOST)";
 			};
 			name = Release;
@@ -113,20 +113,20 @@
 			buildConfigurations = (000000000000000000002A01, 000000000000000000002A02);
 			defaultConfigurationName = Release;
 		};
-		000000000000000000002010 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PeebuzTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		000000000000000000002020 = {isa = PBXFileSystemSynchronizedRootGroup; path = PeebuzTests; sourceTree = "<group>"; };
+		000000000000000000002010 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PeebifyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000002020 = {isa = PBXFileSystemSynchronizedRootGroup; path = PeebifyTests; sourceTree = "<group>"; };
 		000000000000000000002030 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000002040 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000002050 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		000000000000000000002070 = {isa = PBXContainerItemProxy; containerPortal = 00000000000000000000B000; proxyType = 1; remoteGlobalIDString = 000000000000000000001060; remoteInfo = Peebuz; };
+		000000000000000000002070 = {isa = PBXContainerItemProxy; containerPortal = 00000000000000000000B000; proxyType = 1; remoteGlobalIDString = 000000000000000000001060; remoteInfo = Peebify; };
 		000000000000000000002080 = {isa = PBXTargetDependency; target = 000000000000000000001060; targetProxy = 000000000000000000002070; };
-		000000000000000000002060 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000002A00; buildPhases = (000000000000000000002030, 000000000000000000002040, 000000000000000000002050); buildRules = (); dependencies = (000000000000000000002080); fileSystemSynchronizedGroups = (000000000000000000002020); name = PeebuzTests; productName = PeebuzTests; productReference = 000000000000000000002010; productType = "com.apple.product-type.bundle.unit-test"; };
+		000000000000000000002060 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000002A00; buildPhases = (000000000000000000002030, 000000000000000000002040, 000000000000000000002050); buildRules = (); dependencies = (000000000000000000002080); fileSystemSynchronizedGroups = (000000000000000000002020); name = PeebifyTests; productName = PeebifyTests; productReference = 000000000000000000002010; productType = "com.apple.product-type.bundle.unit-test"; };
 		000000000000000000003A01 = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = com.peebuz.uitests;
-				TEST_TARGET_NAME = Peebuz;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peebify.uitests;
+				TEST_TARGET_NAME = Peebify;
 			};
 			name = Debug;
 		};
@@ -134,8 +134,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = com.peebuz.uitests;
-				TEST_TARGET_NAME = Peebuz;
+				PRODUCT_BUNDLE_IDENTIFIER = com.peebify.uitests;
+				TEST_TARGET_NAME = Peebify;
 			};
 			name = Release;
 		};
@@ -144,14 +144,14 @@
 			buildConfigurations = (000000000000000000003A01, 000000000000000000003A02);
 			defaultConfigurationName = Release;
 		};
-		000000000000000000003010 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PeebuzUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		000000000000000000003020 = {isa = PBXFileSystemSynchronizedRootGroup; path = PeebuzUITests; sourceTree = "<group>"; };
+		000000000000000000003010 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PeebifyUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000003020 = {isa = PBXFileSystemSynchronizedRootGroup; path = PeebifyUITests; sourceTree = "<group>"; };
 		000000000000000000003030 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000003040 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		000000000000000000003050 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		000000000000000000003070 = {isa = PBXContainerItemProxy; containerPortal = 00000000000000000000B000; proxyType = 1; remoteGlobalIDString = 000000000000000000001060; remoteInfo = Peebuz; };
+		000000000000000000003070 = {isa = PBXContainerItemProxy; containerPortal = 00000000000000000000B000; proxyType = 1; remoteGlobalIDString = 000000000000000000001060; remoteInfo = Peebify; };
 		000000000000000000003080 = {isa = PBXTargetDependency; target = 000000000000000000001060; targetProxy = 000000000000000000003070; };
-		000000000000000000003060 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000003A00; buildPhases = (000000000000000000003030, 000000000000000000003040, 000000000000000000003050); buildRules = (); dependencies = (000000000000000000003080); fileSystemSynchronizedGroups = (000000000000000000003020); name = PeebuzUITests; productName = PeebuzUITests; productReference = 000000000000000000003010; productType = "com.apple.product-type.bundle.ui-testing"; };
+		000000000000000000003060 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000003A00; buildPhases = (000000000000000000003030, 000000000000000000003040, 000000000000000000003050); buildRules = (); dependencies = (000000000000000000003080); fileSystemSynchronizedGroups = (000000000000000000003020); name = PeebifyUITests; productName = PeebifyUITests; productReference = 000000000000000000003010; productType = "com.apple.product-type.bundle.ui-testing"; };
 		00000000000000000000B010 = {isa = PBXGroup; children = (000000000000000000001010, 000000000000000000002010, 000000000000000000003010); name = Products; sourceTree = "<group>"; };
 		00000000000000000000B030 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		00000000000000000000B020 = {isa = PBXGroup; children = (000000000000000000001020, 000000000000000000002020, 000000000000000000003020, 00000000000000000000B030, 00000000000000000000B010); sourceTree = "<group>"; };

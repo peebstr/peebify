@@ -36,4 +36,4 @@ jobs:
       - run: |
           last=$(git tag -l 'v*' --sort=-v:refname | sed -n 1p)
           git log ${last:+"$last.."}HEAD --format='- %s' > notes.md
-          gh release create "v$VERSION" ios/build/Peebuz.ipa --target "$GITHUB_SHA" --title "Peebuz $VERSION" --notes-file notes.md
+          gh release create "v$VERSION" ios/build/Peebify.ipa --target "$GITHUB_SHA" --title "Peebify $VERSION" --notes-file notes.md

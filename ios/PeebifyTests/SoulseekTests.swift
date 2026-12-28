@@ -1,7 +1,7 @@
 import AVFoundation
 import Network
 import XCTest
-@testable import Peebuz
+@testable import Peebify
 
 @MainActor
 private final class FakeServer {

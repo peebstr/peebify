@@ -43,4 +43,4 @@ start 48541 true
 start 48542 false
 
 TEST_RUNNER_NAVIDROME=http://127.0.0.1:48541 TEST_RUNNER_NAVIDROME_WITHOUT_COVERS=http://127.0.0.1:48542 \
-  xcodebuild test -project Peebuz.xcodeproj -scheme Peebuz -destination "platform=iOS Simulator,name=$device" "$@"
+  xcodebuild test -project Peebify.xcodeproj -scheme Peebify -destination "platform=iOS Simulator,name=$device" "$@"

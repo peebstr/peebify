@@ -69,7 +69,7 @@ struct EditView: View {
                     }
                 } footer: {
                     Text("Sends these details, the length and any MusicBrainz ids in the file to MusicBrainz. It's often busy, so this can take up to a minute. " + (track.format == "FLAC"
-                        ? "Changes are saved in the file, and you can undo them here." : "Changes stay in Peebuz, and the file keeps its own tags."))
+                        ? "Changes are saved in the file, and you can undo them here." : "Changes stay in Peebify, and the file keeps its own tags."))
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 if library.isEdited(track) {

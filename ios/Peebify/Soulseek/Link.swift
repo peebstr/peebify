@@ -4,10 +4,10 @@ import Network
 final class Link: @unchecked Sendable {
     struct Closed: LocalizedError { var errorDescription: String? { "The connection closed." } }
     struct TimedOut: LocalizedError { var errorDescription: String? { "No answer." } }
-    struct NoMobileData: LocalizedError { var errorDescription: String? { "Mobile data is off for Peebuz in the Settings app." } }
+    struct NoMobileData: LocalizedError { var errorDescription: String? { "Mobile data is off for Peebify in the Settings app." } }
 
     private let connection: NWConnection
-    private let queue = DispatchQueue(label: "com.peebuz.link")
+    private let queue = DispatchQueue(label: "com.peebify.link")
 
     init(_ connection: NWConnection) { self.connection = connection }
 

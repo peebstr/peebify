@@ -1,9 +1,9 @@
 import AVFoundation
 import MediaPlayer
 import XCTest
-@testable import Peebuz
+@testable import Peebify
 
-final class PeebuzTests: XCTestCase {
+final class PeebifyTests: XCTestCase {
     private func block(_ kind: UInt8, _ body: [UInt8], last: Bool = false) -> [UInt8] {
         [kind | (last ? 0x80 : 0), UInt8(body.count >> 16), UInt8(body.count >> 8 & 0xFF), UInt8(body.count & 0xFF)] + body
     }
@@ -235,7 +235,7 @@ final class PeebuzTests: XCTestCase {
     }
 
     func testSpokenFiller() {
-        XCTAssertEqual(Library.meaningful("some music from Peebuz"), "")
+        XCTAssertEqual(Library.meaningful("some music from Peebify"), "")
         XCTAssertEqual(Library.meaningful("Karma Police by Radiohead"), "Karma Police Radiohead")
     }
 

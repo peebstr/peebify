@@ -475,13 +475,13 @@ struct SoulseekSettings: View {
                     LabeledContent("Sent since opening", value: "\(soulseek.sentCount)")
                 }
             } footer: {
-                Text("Anyone on Soulseek can browse and download every song stored on this iPhone while Peebuz is open. This uses mobile data when you're away from Wi-Fi.")
+                Text("Anyone on Soulseek can browse and download every song stored on this iPhone while Peebify is open. This uses mobile data when you're away from Wi-Fi.")
             }
             .listRowBackground(Color.white.opacity(0.08))
             Section {
                 NavigationLink("Connection log") { SoulseekLog().blackPage() }
             } footer: {
-                Text("Shows why searches or downloads fail. It has no names, addresses or searches in it, and is cleared when Peebuz closes.")
+                Text("Shows why searches or downloads fail. It has no names, addresses or searches in it, and is cleared when Peebify closes.")
             }
             .listRowBackground(Color.white.opacity(0.08))
         }

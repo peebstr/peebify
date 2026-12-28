@@ -2,7 +2,7 @@ import AppIntents
 import SwiftUI
 
 @main
-struct PeebuzApp: App {
+struct PeebifyApp: App {
     @State private var library: Library
     @State private var player: Player
     @State private var soulseek: Soulseek
@@ -85,7 +85,7 @@ struct RootView: View {
             Button("Download now") { library.downloads.answer(.allowed, for: asked) }
             Button("Wait for Wi-Fi") { library.downloads.answer(.refused, for: asked) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("Peebuz remembers your answer. You can change it in Settings.") }
+        } message: { _ in Text("Peebify remembers your answer. You can change it in Settings.") }
     }
 
     private var notice: Notice? { library.notice ?? library.downloads.failure }

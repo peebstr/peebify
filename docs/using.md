@@ -2,13 +2,13 @@
 
 ## Playing
 
-If the connection drops, Peebuz picks the song up from the same spot when the server answers again. It also remembers the queue and your place in it. Shuffle, repeat, AirPlay and the lock screen controls all work.
+If the connection drops, Peebify picks the song up from the same spot when the server answers again. It also remembers the queue and your place in it. Shuffle, repeat, AirPlay and the lock screen controls all work.
 
 In the player, swipe the cover to change songs, and tap the artist or album name to open it.
 
 Tap the quality under the seek bar to see the bit rate. If the song plays at a lower sample rate than its own, that shows too, such as `96 → 48 kHz`. A higher rate loses nothing, so it only shows if you turn on "Show all rate changes" in Settings.
 
-Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
+Say "play music in Peebify" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
 
 ## Library
 
@@ -28,7 +28,7 @@ Playlists sync with Navidrome, and you can change them while the server is off. 
 
 ## Downloads and storage
 
-You can download songs, albums, playlists, or everything by an artist, or import your own files from the Files app. Downloads from your server wait for Wi-Fi unless you allow mobile data, and Peebuz asks the first time.
+You can download songs, albums, playlists, or everything by an artist, or import your own files from the Files app. Downloads from your server wait for Wi-Fi unless you allow mobile data, and Peebify asks the first time.
 
 Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other.
 
@@ -38,7 +38,7 @@ Tap the cover to see lyrics. They come from the file's tags, then your server, t
 
 ## Song details
 
-You can correct an imported song's title, artist, album or cover, by hand, from your photos or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title, artist, album, track number and length there. FLAC files tagged with Picard are looked up by the MusicBrainz ids in them. You can correct a whole album at once too. In FLAC files the corrections are written to the tags. The sound stays the same, and you can go back to the original details. For other formats they stay in Peebuz, and the file isn't changed.
+You can correct an imported song's title, artist, album or cover, by hand, from your photos or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title, artist, album, track number and length there. FLAC files tagged with Picard are looked up by the MusicBrainz ids in them. You can correct a whole album at once too. In FLAC files the corrections are written to the tags. The sound stays the same, and you can go back to the original details. For other formats they stay in Peebify, and the file isn't changed.
 
 Song info, in the menu when you hold a song, has this, the file's format and size, a quality check, and buttons to share or delete the file. Checking a song that's only on the server downloads it, then deletes the copy.
 

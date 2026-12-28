@@ -10,7 +10,7 @@ struct SpokenRequest {
     func play(_ words: String, shuffled: Bool = false) async throws {
         await library.wake()
         let tracks = library.tracks(spoken: words)
-        guard !tracks.isEmpty else { throw Problem(text: words.isEmpty ? "Your library is empty." : "I couldn't find that in Peebuz.") }
+        guard !tracks.isEmpty else { throw Problem(text: words.isEmpty ? "Your library is empty." : "I couldn't find that in Peebify.") }
         if words.isEmpty, let current = player.current, library.isPlayable(current) {
             player.resume()
         } else {
@@ -47,7 +47,7 @@ struct PlayMusicIntent: AudioPlaybackIntent {
 @available(iOS 27.3, *)
 extension PlayMusicIntent: ToolIntent {}
 
-struct PeebuzShortcuts: AppShortcutsProvider {
+struct PeebifyShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: PlayMusicIntent(),

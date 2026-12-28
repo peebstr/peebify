@@ -22,10 +22,10 @@ enum Storage {
         return URL.applicationSupportDirectory.appending(path: "Originals/" + name)
     }
 
-    static func temporary(_ type: String) -> URL { FileManager.default.temporaryDirectory.appending(path: "Peebuz-\(UUID().uuidString).\(type)") }
+    static func temporary(_ type: String) -> URL { FileManager.default.temporaryDirectory.appending(path: "Peebify-\(UUID().uuidString).\(type)") }
 
     /// What's left if iOS closed the app in the middle of something. URLSession names its unfinished files itself.
-    static func clearTemporary(_ names: [String] = ["Peebuz-", "CFNetworkDownload_"]) {
+    static func clearTemporary(_ names: [String] = ["Peebify-", "CFNetworkDownload_"]) {
         for file in (try? FileManager.default.contentsOfDirectory(at: FileManager.default.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
         where names.contains(where: file.lastPathComponent.hasPrefix) {
             try? FileManager.default.removeItem(at: file)

@@ -1,5 +1,5 @@
 import XCTest
-@testable import Peebuz
+@testable import Peebify
 
 /// The ones that sync need the servers `test.sh` starts, and are skipped without them.
 @MainActor

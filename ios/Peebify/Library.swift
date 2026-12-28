@@ -483,7 +483,7 @@ final class Library {
     }
 
     nonisolated static func meaningful(_ spoken: String) -> String {
-        let filler: Set = ["play", "some", "my", "the", "a", "any", "music", "song", "songs", "album", "by", "from", "in", "on", "peebuz"]
+        let filler: Set = ["play", "some", "my", "the", "a", "any", "music", "song", "songs", "album", "by", "from", "in", "on", "peebify"]
         return spoken.split(separator: " ").filter { !filler.contains($0.lowercased()) }.joined(separator: " ")
     }
 

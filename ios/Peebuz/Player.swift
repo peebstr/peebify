@@ -19,6 +19,7 @@ final class Player {
     private(set) var repeats = Repeat.off
     private(set) var output = ""
     private(set) var outputRate = 0
+    static let showsHigherKey = "showsHigherRates"
     /// A stream broke off, and the player is trying to pick it up again.
     private(set) var isReconnecting = false
     var failure: String?
@@ -56,6 +57,9 @@ final class Player {
         center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.interrupted($0) }.store(in: &observers)
         center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.readOutput() }.store(in: &observers)
+        // A DAC changes its rate a moment after it's asked to.
+        AVAudioSession.sharedInstance().publisher(for: \.sampleRate).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.readOutput() }.store(in: &observers)
         center.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification).receive(on: DispatchQueue.main)
             .sink { [weak self] note in

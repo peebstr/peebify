@@ -48,6 +48,12 @@ struct Track: Codable, Hashable, Identifiable {
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// "FLAC · 24-bit · 96 → 48 kHz" when it's played at a lower rate than its own. A higher one loses nothing, so it's only there on request.
+    func quality(playedAt rate: Int, showsHigher: Bool) -> String {
+        guard rate > 0, sampleRate > 0, rate < sampleRate || showsHigher && rate > sampleRate else { return quality }
+        return quality.replacing(Self.kHz(sampleRate), with: "\(Self.number(sampleRate)) → \(Self.kHz(rate))")
+    }
+
     var badge: String {
         guard bitDepth > 0, sampleRate > 0 else { return format }
         return "\(bitDepth)/\(Self.number(sampleRate))"

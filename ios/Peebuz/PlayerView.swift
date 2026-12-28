@@ -46,7 +46,8 @@ struct PlayerView: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var showsQueue = false
-    @State private var showsBitRate = false
+    @State private var showsMore = false
+    @AppStorage(Player.showsHigherKey) private var showsHigher = false
     @State private var showsLyrics = false
     @State private var isAdding = false
     @State private var info: Track?
@@ -166,10 +167,6 @@ struct PlayerView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    private func isResampled(_ track: Track) -> Bool {
-        track.sampleRate > 0 && player.outputRate > 0 && Track.kHz(player.outputRate) != Track.kHz(track.sampleRate)
-    }
-
     private var quality: some View {
         VStack(spacing: 5) {
             if let failure = player.failure {
@@ -177,8 +174,8 @@ struct PlayerView: View {
             } else if player.isReconnecting {
                 Text("Reconnecting…").foregroundStyle(.white.opacity(0.65))
             } else if let track = player.current.map(library.asPlayed) {
-                Button { withAnimation(.snappy) { showsBitRate.toggle() } } label: {
-                    Text(track.quality + (showsBitRate && track.bitRate > 0 ? " · \(track.bitRate) kbps" : ""))
+                Button { withAnimation(.snappy) { showsMore.toggle() } } label: {
+                    Text(showsMore ? track.quality(playedAt: player.outputRate, showsHigher: showsHigher) + (track.bitRate > 0 ? " · \(track.bitRate) kbps" : "") : track.quality)
                         .font(.mono(.footnote, .bold)).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.opacity)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
@@ -187,11 +184,11 @@ struct PlayerView: View {
                 // Easier to hit, without moving anything.
                 .padding(.vertical, -8)
                 .accessibilityIdentifier("quality")
-                .accessibilityHint("Shows or hides the bit rate")
+                .accessibilityHint("Shows or hides the bit rate, and the rate it's converted to")
                 HStack(spacing: 4) {
                     Image(systemName: library.localFile(track) == nil ? "antenna.radiowaves.left.and.right" : "iphone")
                         .accessibilityLabel(library.localFile(track) == nil ? "Streaming" : "On this iPhone")
-                    Text(isResampled(track) ? "Resampled to \(Track.kHz(player.outputRate)) · \(player.output)" : player.output).lineLimit(1)
+                    Text(player.output).lineLimit(1)
                 }
                 .font(.mono(.caption2))
                 .foregroundStyle(.white.opacity(0.65))

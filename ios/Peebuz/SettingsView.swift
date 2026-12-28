@@ -36,6 +36,7 @@ struct SettingsView: View {
     @Environment(Router.self) private var router
     @AppStorage(Lyrics.onlineKey) private var onlineLyrics = true
     @AppStorage(ArtistInfo.onlineKey) private var onlineArtists = true
+    @AppStorage(Player.showsHigherKey) private var showsHigher = false
     @State private var showsImporter = false
     @Environment(\.dismiss) private var dismiss
 
@@ -58,6 +59,12 @@ struct SettingsView: View {
                     } set: { library.downloads.mobileData = $0 ? .refused : .allowed }) { label("Download on Wi-Fi only", "wifi") }.tint(.green)
                 } footer: {
                     Text("For downloads from your server. Hotspots count as mobile data.")
+                }
+                .listRowBackground(Color.white.opacity(0.08))
+                Section {
+                    Toggle(isOn: $showsHigher) { label("Show all rate changes", "waveform") }.tint(.green)
+                } footer: {
+                    Text("Tap the quality in the player to see when a song plays at a lower sample rate than its own. This shows higher rates too, which lose nothing.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {

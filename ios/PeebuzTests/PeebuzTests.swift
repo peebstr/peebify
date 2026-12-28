@@ -335,6 +335,17 @@ final class PeebuzTests: XCTestCase {
         player.toggle()
     }
 
+    func testShowsTheOutputRateOnlyWhenItIsLower() {
+        let track = Track(id: "1", title: "T", artist: "A", album: "B", albumArtist: "A", albumID: "b", format: "FLAC", bitDepth: 24, sampleRate: 96000)
+        XCTAssertEqual(track.quality(playedAt: 48000, showsHigher: false), "FLAC · 24-bit · 96 → 48 kHz")
+        XCTAssertEqual(track.quality(playedAt: 44100, showsHigher: false), "FLAC · 24-bit · 96 → 44.1 kHz")
+        XCTAssertEqual(track.quality(playedAt: 96000, showsHigher: false), track.quality)
+        XCTAssertEqual(track.quality(playedAt: 192000, showsHigher: false), track.quality)
+        XCTAssertEqual(track.quality(playedAt: 0, showsHigher: false), track.quality)
+        XCTAssertEqual(track.quality(playedAt: 192000, showsHigher: true), "FLAC · 24-bit · 96 → 192 kHz")
+        XCTAssertEqual(track.quality(playedAt: 96000, showsHigher: true), track.quality)
+    }
+
     func testRowsKeepTheirIDWhenMoved() {
         func ids(_ names: [String]) -> [String] { Listed.all(names.map { song($0, $0) }).map(\.id) }
         XCTAssertEqual(Set(ids(["a", "b", "a", "c"])), Set(ids(["c", "a", "b", "a"])))

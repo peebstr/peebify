@@ -461,6 +461,18 @@ final class PeebifyTests: XCTestCase {
         XCTAssertThrowsError(try Zlib.expand(Zlib.compress(Data(count: 1_000_000)), limit: 999_999))
     }
 
+    func testImpossibleSizesAreIgnored() throws {
+        let sizes: [UInt64] = [.max, UInt64(Int64.max) + 1, Find.largest + 1, Find.largest]
+        let reply = try Find.reply(soulseekReply(sizes.map { ("a\\b.flac", $0, []) }))
+        XCTAssertEqual(reply.finds.map(\.size), [Find.largest])
+        XCTAssertEqual(Find.largest.formatted(.byteCount(style: .file)), "2 GB")
+    }
+
+    func testAddressesAreNotKeptOnDisk() {
+        XCTAssertEqual(URLCache.shared.diskCapacity, 0)
+        XCTAssertEqual(URLCache.shared.memoryCapacity, 0)
+    }
+
     func testSoulseekDownloadsStayInTheirFolder() {
         func path(_ remote: String) -> String { Find(user: "u", path: remote, size: 1).safePath }
         XCTAssertEqual(path("@@x\\Artist\\Album\\01 Song.FLAC"), "Soulseek/Album/01 Song.flac")

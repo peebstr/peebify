@@ -73,7 +73,7 @@ enum Zlib {
     }
 
     /// The limit stops a tiny message from unpacking into gigabytes.
-    static func expand(_ data: Data, limit: Int = 32_000_000) throws -> Data {
+    static func expand(_ data: Data, limit: Int = 32_000_000, onlyStart: Bool = false) throws -> Data {
         var stream = z_stream()
         guard inflateInit_(&stream, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { throw Unpacker.Malformed() }
         defer { inflateEnd(&stream) }
@@ -95,6 +95,7 @@ enum Zlib {
                 guard status == Z_OK || status == Z_STREAM_END, written > 0 || status == Z_STREAM_END,
                       out.count + written <= limit else { throw Unpacker.Malformed() }
                 out.append(contentsOf: chunk.prefix(written))
+                if onlyStart { return }
             }
         }
         return out

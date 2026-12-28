@@ -31,6 +31,8 @@ struct ServerView: View {
             } footer: {
                 if let problem {
                     Text(problem).foregroundStyle(.red)
+                } else if address.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("http://") {
+                    Text("This connection isn't encrypted. Others on the network could see your password.").foregroundStyle(.orange)
                 } else if address.contains(".ts.net") {
                     Text("Your VPN has to be on for this address.")
                 }

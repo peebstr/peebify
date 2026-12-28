@@ -109,7 +109,7 @@ final class Soulseek {
     @ObservationIgnored private var tally = Tally()
 
     private struct Tally {
-        var asked = 0, reached = 0, came = 0, answered = 0
+        var asked = 0, reached = 0, came = 0, answered = 0, largest = 0
         var failures: [String: Int] = [:]
     }
 
@@ -392,21 +392,40 @@ final class Soulseek {
     }
 
     private func greet(_ link: Link) async {
-        guard visitors < Self.visitorLimit + 50 else { return link.close() }
+        guard visitors < Self.visitorLimit + 100 else { return link.close() }
+        let isFull = visitors >= Self.visitorLimit + 50
         visitors += 1
         defer { visitors -= 1 }
         do {
             try await link.open()
-            var hello = try await link.message(limit: 10_000)
+            var hello = try await hurry(link) { try await link.message { 10_000 } }
             switch try hello.u8() {
             case 0: if !pierced.finish(try hello.u32(), .success(link)) { link.close() }
             case 1:
                 let (user, kind) = (try hello.string(), try hello.string())
+                guard !isFull || isBusy(with: user) else { return link.close() }
                 if isSearching { tally.came += 1 }
                 if kind == "P" { adopt(link, user) } else if kind == "F" { await receive(link, from: user) } else { link.close() }
             default: link.close()
             }
         } catch { link.close() }
+    }
+
+    private func hurry<Value>(_ link: Link, _ work: () async throws -> Value) async throws -> Value {
+        let timer = Task {
+            try await Task.sleep(for: .seconds(10))
+            link.close()
+        }
+        defer { timer.cancel() }
+        return try await work()
+    }
+
+    /// Waiting in someone's queue can take hours without a word, so only strangers are sent away.
+    private func closeWhenSilent(_ link: Link, _ user: String, hasSpoken: () -> Bool) async throws {
+        while true {
+            try await Task.sleep(for: .seconds(5))
+            if link.silence > .seconds(hasSpoken() ? 60 : 10), !isBusy(with: user) { return link.close() }
+        }
     }
 
     private func callNext() {
@@ -523,15 +542,25 @@ final class Soulseek {
 
     private func adopt(_ link: Link, _ user: String) {
         peers[user] = link
+        visitors += 1
+        var hasSpoken = false
+        let watch = Task { try await closeWhenSilent(link, user) { hasSpoken } }
         Task {
+            defer {
+                watch.cancel()
+                visitors -= 1
+                callNext()
+            }
             do {
                 while true {
-                    var message = try await link.message()
+                    var message = try await link.message { catalogs.isWaiting { $0.hasPrefix(user + "\u{1F}") } ? 32_000_000 : 1_000_000 }
+                    hasSpoken = true
                     let code = try message.u32()
                     try await answer(code, &message, link, user)
                 }
             } catch {
                 link.close()
+                if error is Link.TooLarge { note("Someone sent too much at once") }
                 guard peers[user] === link else { return }
                 peers[user] = nil
                 catalogs.failAll(error) { $0.hasPrefix(user + "\u{1F}") }
@@ -552,10 +581,11 @@ final class Soulseek {
             let (folder, catalog) = try await Self.folder(message.rest, user: user)
             catalogs.finish(user + "\u{1F}" + folder, .success(catalog))
         case 9:
-            let reply = try await Self.unpack(message.rest)
-            if reply.token == searchToken, isSearching, found.count < Self.enough {
-                found += reply.finds
+            let (mine, size) = (searchToken, message.rest.count)
+            if isSearching, found.count < Self.enough, let finds = try await Self.finds(message.rest, for: mine), mine == searchToken, isSearching {
+                found += finds
                 tally.answered += 1
+                tally.largest = max(tally.largest, size)
                 heard = .now
             }
             // Hundreds of these stay open otherwise.
@@ -582,9 +612,17 @@ final class Soulseek {
                 try await queueUpload(path, user, link)
             } else if let index = downloads.firstIndex(where: { $0.find.user == user && $0.find.path == path && $0.isActive }) {
                 let size = try message.u64()
-                if size > 0 { downloads[index].find.size = size }
-                expected["\(user)\u{1F}\(token)"] = downloads[index].id
-                reply.add(true)
+                let problem: String? = if transfers[downloads[index].id] != nil { "Already sending" }
+                    else if size > min(downloads[index].find.size + Self.growth, Find.largest) { "File changed" } else { nil }
+                if problem == nil {
+                    if size > 0 { downloads[index].find.size = size }
+                    expected["\(user)\u{1F}\(token)"] = downloads[index].id
+                } else if transfers[downloads[index].id] == nil {
+                    downloads[index].state = .failed("This file has changed. Search for it again.")
+                    activityChanged()
+                }
+                reply.add(problem == nil)
+                if let problem { reply.add(problem) }
                 try await link.send(reply.framed)
             } else {
                 reply.add(false)
@@ -625,8 +663,11 @@ final class Soulseek {
         return frame.data + packed
     }
 
-    @concurrent private static func unpack(_ data: Data) async throws -> (token: UInt32, finds: [Find]) {
-        try Find.reply(Zlib.expand(data))
+    @concurrent private static func finds(_ data: Data, for token: UInt32) async throws -> [Find]? {
+        var start = Unpacker(try Zlib.expand(data, onlyStart: true))
+        _ = try start.string()
+        guard try start.u32() == token else { return nil }
+        return try Find.reply(Zlib.expand(data, limit: 8_000_000)).finds
     }
 
     func browse(_ user: String, folder: String = "") async throws -> Catalog {
@@ -693,7 +734,7 @@ final class Soulseek {
     private func stopSearching() {
         if isSearching {
             let failures = tally.failures.sorted { $0.value > $1.value }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
-            note("Search ended: \(found.count) files from \(tally.answered) people. \(tally.asked) asked to be called, \(tally.reached) reached, \(tally.came) came here. Failed: \(failures.isEmpty ? "none" : failures)")
+            note("Search ended: \(found.count) files from \(tally.answered) people. \(tally.asked) asked to be called, \(tally.reached) reached, \(tally.came) came here. Largest answer: \(tally.largest / 1000) KB. Failed: \(failures.isEmpty ? "none" : failures)")
         }
         question = nil
         isSearching = false
@@ -745,7 +786,7 @@ final class Soulseek {
     private static func savedDownloads() -> [Download] {
         guard let data = try? Data(contentsOf: Storage.soulseek), var saved = try? JSONDecoder().decode([Download].self, from: data) else { return [] }
         for index in saved.indices where saved[index].isActive || saved[index].state == .failed("Interrupted") { saved[index].state = disconnected }
-        return checked(saved)
+        return checked(saved.filter(\.find.isPlayable))
     }
 
     private static let gone = Download.State.failed("No longer on this iPhone")
@@ -787,6 +828,7 @@ final class Soulseek {
 
     func cancel(_ download: Download) {
         downloads.removeAll { $0.id == download.id }
+        transfers.removeValue(forKey: download.id)?.close()
         try? FileManager.default.removeItem(at: Self.partial(download.find))
         activityChanged()
     }
@@ -811,8 +853,8 @@ final class Soulseek {
 
     private func receive(_ link: Link, from user: String) async {
         defer { link.close() }
-        guard var header = try? await Unpacker(link.read(4)), let token = try? header.u32(),
-              let id = expected.removeValue(forKey: "\(user)\u{1F}\(token)"),
+        guard var header = try? await Unpacker(hurry(link) { try await link.read(4) }), let token = try? header.u32(),
+              let id = expected.removeValue(forKey: "\(user)\u{1F}\(token)"), transfers[id] == nil,
               let find = downloads.first(where: { $0.id == id && $0.isActive })?.find else { return }
         transfers[id] = link
         defer { if transfers[id] === link { transfers[id] = nil } }
@@ -843,6 +885,8 @@ final class Soulseek {
             }
             await library.rescan()
             await updateShares()
+        } catch where transfers[id] !== link {
+            // Cancelled, and perhaps started again since.
         } catch is NWError {
             // A lost network often ends the file before the server connection.
             update(user, find.path) { if $0.isActive { $0.state = Self.disconnected } }
@@ -878,6 +922,8 @@ final class Soulseek {
     }
 
     private static let slots = 2
+    /// New tags or a cover make a file a little larger than the search result said. More could fill the phone.
+    private static let growth: UInt64 = 20_000_000
 
     func updateShares() async {
         let songs = isSharing ? library.tracks.compactMap { track in library.localFile(track).map { (library.asPlayed(track), $0) } } : []

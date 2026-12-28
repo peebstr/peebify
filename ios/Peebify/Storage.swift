@@ -32,6 +32,13 @@ enum Storage {
         }
     }
 
+    /// Subsonic puts a login token in every address, and iOS would keep the addresses on disk.
+    static func stopCaching() {
+        URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0)
+        let folder = URL.cachesDirectory.appending(path: Bundle.main.bundleIdentifier ?? "")
+        for name in ["Cache.db", "Cache.db-shm", "Cache.db-wal", "fsCachedData"] { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
+    }
+
     private static func folder(_ name: String) -> URL {
         var url = URL.applicationSupportDirectory.appending(path: name, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

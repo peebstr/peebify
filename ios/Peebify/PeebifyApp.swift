@@ -12,6 +12,7 @@ struct PeebifyApp: App {
     init() {
         Style.apply()
         Storage.clearTemporary()
+        Storage.stopCaching()
         let library = Library()
         _library = State(initialValue: library)
         let player = Player(library: library)

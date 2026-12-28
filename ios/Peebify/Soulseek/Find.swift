@@ -21,7 +21,10 @@ struct Find: Identifiable, Hashable, Codable {
     var format: String { (name as NSString).pathExtension.uppercased() }
     var isLossless: Bool { ["FLAC", "ALAC", "WAV", "AIFF", "AIF"].contains(format) }
 
-    var isPlayable: Bool { Importer.extensions.contains(format.lowercased()) }
+    /// Sizes come from strangers, and iOS crashes when asked to show one that's too large.
+    static let largest: UInt64 = 2_000_000_000
+
+    var isPlayable: Bool { size <= Self.largest && Importer.extensions.contains(format.lowercased()) }
 
     private var parts: [String] { path.split(separator: "\\").map(String.init) }
 

@@ -168,6 +168,136 @@ final class SoulseekTests: XCTestCase {
         try FileManager.default.removeItem(at: copy.deletingLastPathComponent())
     }
 
+    func testRefusesChangedFilesAndSecondTransfers() async throws {
+        let server = FakeServer()
+        UserDefaults.standard.set("127.0.0.1:\(try await server.start())", forKey: "soulseekServer")
+        let taker = Soulseek(library: Library())
+        defer { taker.disconnect() }
+        taker.signIn(.init(user: "taker", password: "right"))
+        try await until("it signs in") { taker.status == .online && server.port(of: "taker") > 0 }
+
+        func connect(_ kind: String) async throws -> Link {
+            let link = Link(host: "127.0.0.1", port: server.port(of: "taker"))
+            try await link.open()
+            var hello = Packet()
+            hello.add(UInt8(1))
+            hello.add("sender")
+            hello.add(kind)
+            hello.add(UInt32(0))
+            try await link.send(hello.framed)
+            return link
+        }
+        let sender = try await connect("P")
+        defer { sender.close() }
+        try await sender.send(Packet(15).framed)
+        _ = try await sender.message()
+
+        let find = Find(user: "sender", path: "x\\\(folder)\\song.mp3", size: 1000)
+        func offer(_ token: UInt32, size: UInt64) async throws -> Bool {
+            var offer = Packet(40)
+            offer.add(UInt32(1))
+            offer.add(token)
+            offer.add(find.path)
+            offer.add(size)
+            try await sender.send(offer.framed)
+            while true {
+                var reply = try await sender.message()
+                guard try reply.u32() == 41 else { continue }
+                XCTAssertEqual(try reply.u32(), token)
+                return try reply.bool()
+            }
+        }
+        for (token, size) in [(UInt32(1), UInt64.max), (2, 50_000_000)] {
+            taker.download(find)
+            let isAccepted = try await offer(token, size: size)
+            XCTAssertFalse(isAccepted)
+            XCTAssertEqual(taker.downloads.first?.state, .failed("This file has changed. Search for it again."))
+            XCTAssertEqual(taker.downloads.first?.find.size, 1000)
+        }
+
+        taker.download(find)
+        for token in [UInt32(3), 4] {
+            let isAccepted = try await offer(token, size: 2000)
+            XCTAssert(isAccepted)
+        }
+        func transfer(_ token: UInt32) async throws -> Link {
+            let link = try await connect("F")
+            var start = Packet()
+            start.add(token)
+            try await link.send(start.data)
+            return link
+        }
+        let first = try await transfer(3)
+        _ = try await first.read(8)
+        try await first.send(Data(repeating: 1, count: 1500))
+        try await until("the first transfer runs") { taker.downloads.first?.state == .running }
+        let second = try await transfer(4)
+        do {
+            _ = try await second.read(8)
+            XCTFail("A second transfer of the same file was accepted")
+        } catch {}
+        let third = try await offer(5, size: 2000)
+        XCTAssertFalse(third)
+        try await first.send(Data(repeating: 1, count: 500))
+        try await until("the file arrives") { taker.downloads.first?.state == .done }
+        XCTAssertEqual(try Data(contentsOf: Storage.imports.appending(path: find.safePath)), Data(repeating: 1, count: 2000))
+    }
+
+    func testStrangersCantFloodThePhone() async throws {
+        let server = FakeServer()
+        UserDefaults.standard.set("127.0.0.1:\(try await server.start())", forKey: "soulseekServer")
+        let app = Soulseek(library: Library())
+        defer { app.disconnect() }
+        app.signIn(.init(user: "taker", password: "right"))
+        try await until("it signs in") { app.status == .online && server.port(of: "taker") > 0 }
+
+        func visit(_ user: String?) async throws -> Link {
+            let link = Link(host: "127.0.0.1", port: server.port(of: "taker"))
+            try await link.open()
+            guard let user else { return link }
+            var hello = Packet()
+            hello.add(UInt8(1))
+            hello.add(user)
+            hello.add("P")
+            hello.add(UInt32(0))
+            try await link.send(hello.framed)
+            return link
+        }
+        func answers(_ link: Link) async -> Bool {
+            do {
+                try await link.send(Packet(15).framed)
+                return try await link.message().rest.count > 0
+            } catch { return false }
+        }
+        let silent = try await visit(nil)
+        var visitors: [Link] = []
+        for number in 0..<300 { visitors.append(try await visit("visitor \(number)")) }
+        try await Task.sleep(for: .seconds(2))
+        var served = 0
+        for link in visitors where await answers(link) { served += 1 }
+        XCTAssert((150...250).contains(served), "\(served) of 300 were let in")
+
+        let loud = try XCTUnwrap(visitors.first)
+        var header = Packet()
+        header.add(UInt32(1_000_001))
+        try await loud.send(header.data)
+        let isLoudServed = await answers(loud)
+        XCTAssertFalse(isLoudServed)
+
+        let closed = expectation(description: "Someone who never says hello is sent away")
+        Task {
+            _ = try? await silent.read(1)
+            closed.fulfill()
+        }
+        await fulfillment(of: [closed], timeout: 15)
+        visitors.forEach { $0.close() }
+        try await Task.sleep(for: .seconds(1))
+        let next = try await visit("next")
+        let isNextServed = await answers(next)
+        XCTAssert(isNextServed, "Places are free again once visitors leave")
+        next.close()
+    }
+
     /// Phones are often behind a router, so the other side has to connect instead.
     func testReachesSomeoneBehindARouter() async throws {
         let server = FakeServer()

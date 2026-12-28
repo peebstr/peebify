@@ -10,6 +10,8 @@ struct LyricsView: View {
     @State private var phase = Phase.loading
     @State private var active: Int?
     @State private var accepted = 0
+    @AppStorage(Romaji.key) private var showsRomaji = true
+    @State private var romaji: [String?] = []
     @State private var lastTouch = Date.distantPast
 
     var body: some View {
@@ -48,8 +50,10 @@ struct LyricsView: View {
                     ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { position, line in
                         if let time = line.time {
                             Button { lastTouch = .distantPast; player.seek(to: time) } label: {
-                                Text(line.text.isEmpty ? "♪" : line.text)
-                                    .font(.mono(.title2, .bold))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(line.text.isEmpty ? "♪" : line.text).font(.mono(.title2, .bold))
+                                    reading(position, .body)
+                                }
                                     .opacity(position == active ? 1 : 0.35)
                                     // 18 points beside 22. Scaled, since another font size would wrap the lines anew.
                                     .scaleEffect(position == active ? 1 : 18 / 22, anchor: .leading)
@@ -58,7 +62,10 @@ struct LyricsView: View {
                             }
                             .accessibilityAddTraits(position == active ? .isSelected : [])
                         } else {
-                            Text(line.text.isEmpty ? " " : line.text).font(.mono(.body))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(line.text.isEmpty ? " " : line.text).font(.mono(.body))
+                                reading(position, .footnote)
+                            }
                         }
                     }
                 }
@@ -79,6 +86,12 @@ struct LyricsView: View {
         ], startPoint: .top, endPoint: .bottom))
     }
 
+    @ViewBuilder private func reading(_ position: Int, _ style: Font.TextStyle) -> some View {
+        if showsRomaji, romaji.indices.contains(position), let text = romaji[position] {
+            Text(text).font(.mono(style)).opacity(0.75).accessibilityHidden(true)
+        }
+    }
+
     private func follow() async {
         phase = .loading
         active = nil
@@ -92,7 +105,9 @@ struct LyricsView: View {
                 if !Task.isCancelled { phase = offer.map { .offer($0, track) } ?? .missing("No lyrics found.") }
                 return
             }
+            let readings = await Romaji.lines(lyrics)
             guard !Task.isCancelled else { return }
+            romaji = readings
             withAnimation(.easeInOut(duration: 0.25)) { phase = .found(lyrics) }
             while lyrics.isSynced, !Task.isCancelled {
                 let now = lyrics.index(at: player.time + 0.15)

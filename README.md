@@ -45,7 +45,7 @@ You can still change playlists and favorites, and your plays are still counted. 
 
 <p align="center"><img src="docs/images/screens.png" width="820" alt="Albums, an album, a playlist, and the menu you get by holding a song"></p>
 
-- Synced lyrics from the file, your server or [LRCLIB](https://lrclib.net). Tap a line to jump to it.
+- Synced lyrics from the file, your server or [LRCLIB](https://lrclib.net). Tap a line to jump to it. Japanese lyrics get romaji underneath.
 - Artist photos and biographies from your server or [TheAudioDB](https://www.theaudiodb.com).
 - Mixes of what you play most, haven't played in months, or never played.
 - Filters by quality, genre, date added and what's on the phone.

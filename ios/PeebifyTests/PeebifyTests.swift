@@ -286,6 +286,20 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(lyrics.index(at: 500), 3)
     }
 
+    func testReadsJapanese() async {
+        for (text, romaji) in [
+            ("残酷な天使のように 少年よ神話になれ", "zankoku na tenshi no you ni shounen yo shinwa ni nare"),
+            ("今日は学校へ行って、東京を見た", "kyou wa gakkou e itte, toukyou o mita"),
+            ("言っちゃった", "itchatta"), ("死んで", "shinde"), ("夢 希望", "yume kibou"), ("こんにちは", "konnichiwa"), ("あっ!", "a!"),
+            ("パーティー ウィンク ヴァイオリン", "pātī winku vaiorin"), ("Don't stop 止まらない (oh yeah)", "Don't stop tomaranai (oh yeah)"),
+            ("Rising Hope 届け!", "Rising Hope todoke!"), ("3人で「夢」を見ている。", "3 nin de 「yume」 o mite iru."), ("気づいたら続く", "kizuitara tsuzuku"),
+        ] { XCTAssertEqual(Romaji.line(text), romaji) }
+        let mixed = await Romaji.lines(Lyrics(text: "夢\nOh yeah\n\n空へ"))
+        XCTAssertEqual(mixed, ["yume", nil, nil, "sora e"])
+        let chinese = await Romaji.lines(Lyrics(text: "我爱你"))
+        XCTAssertEqual(chinese, [])
+    }
+
     func testReadsPlainLyrics() {
         let lyrics = Lyrics(text: "[ti:Song]\nOne\n\nTwo\n")
         XCTAssertEqual(lyrics.lines.map(\.text), ["One", "", "Two"])

@@ -63,47 +63,94 @@ final class PlaylistTests: XCTestCase {
         XCTAssertTrue(player.isOn, "Play has to work after a pause")
     }
 
-    func testJumpingInAStreamedFLACFetchesTheWholeSong() async throws {
+    private func flac(_ rate: Int) async throws -> Track {
+        let found = try await server.allSongs().map(\.asTrack).first { $0.format == "FLAC" && $0.sampleRate == rate }
+        return try XCTUnwrap(found)
+    }
+
+    private func arrived() -> Set<String> {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []
+        return Set(names.filter { $0.hasPrefix("Peebify-") && $0.hasSuffix(".flac") })
+    }
+
+    private func until(_ what: String, _ check: () -> Bool) async throws {
+        for _ in 0..<750 where !check() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssert(check(), "Never happened: \(what)")
+    }
+
+    func testAStreamedFLACIsDownloadedOnce() async throws {
         try await connect()
-        let found = try await server.allSongs().map(\.asTrack).first { $0.format == "FLAC" }
-        let song = try XCTUnwrap(found)
+        let before = arrived()
+        func files() -> Int { arrived().subtracting(before).count }
         let library = Library(), player = Player(library: library)
         defer { player.pause(); library.signOut() }
         try await library.signIn(server)
-        func fetched() -> [String] {
-            ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("Peebify-") && $0.hasSuffix(".flac") }
-        }
-        let before = Set(fetched())
-        func until(_ what: String, _ check: () -> Bool) async throws {
-            for _ in 0..<500 where !check() { try await Task.sleep(for: .milliseconds(20)) }
-            XCTAssert(check(), "Never happened: \(what)")
+
+        for rate in [44100, 192_000] {
+            let song = try await flac(rate)
+            player.play([song], bySiri: true)
+            try await until("\(rate) plays while it arrives") { player.isPlaying && player.time > 1 }
+            XCTAssertEqual(files(), 1)
+            player.seek(to: 40)
+            XCTAssertEqual(player.time, 40)
+            try await until("it plays on from there") { player.isPlaying && player.time > 40.5 && player.time < 45 }
+            player.seek(to: 20)
+            try await until("it jumps again") { player.isPlaying && player.time > 20.5 && player.time < 25 }
+            player.pause()
+            try await until("it pauses") { !player.isOn }
+            player.seek(to: 30)
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertFalse(player.isOn, "Jumping while paused started it")
+            XCTAssertEqual(player.time, 30)
+            player.resume()
+            try await until("it plays from there") { player.isPlaying && player.time > 30.5 && player.time < 35 }
+            XCTAssertEqual(files(), 1)
         }
 
-        player.play([song], bySiri: true)
-        try await until("it streams") { player.time > 1 }
-        XCTAssertEqual(Set(fetched()), before)
-        player.seek(to: 40)
-        XCTAssertEqual(player.time, 40)
-        try await until("it plays on from there") { player.isPlaying && player.time > 40.5 && player.time < 45 }
-        XCTAssertEqual(Set(fetched()).subtracting(before).count, 1)
-        player.seek(to: 20)
-        try await until("the second jump uses the same file") { player.time > 20.5 && player.time < 25 }
-        XCTAssertEqual(Set(fetched()).subtracting(before).count, 1)
-
-        player.play([song, track(a)], bySiri: true)
+        let found = try await server.allSongs().map(\.asTrack).first { $0.format != "FLAC" }
+        let other = try XCTUnwrap(found)
+        player.play([try await flac(44100), try await flac(192_000), other], bySiri: true)
+        try await until("the next song arrives too") { player.time > 1 && files() == 2 }
         player.next()
-        try await until("another song deletes the file") { Set(fetched()) == before }
+        try await until("the next song plays, and the last one is deleted") { player.isPlaying && player.time > 1 && files() == 1 }
+        player.next()
+        try await until("nothing is left behind") { files() == 0 }
+    }
 
+    func testMobileDataOnlyDownloadsForAJump() async throws {
+        try await connect()
+        let before = arrived(), song = try await flac(44100)
+        let library = Library(), player = Player(library: library)
+        defer { player.pause(); library.signOut() }
+        try await library.signIn(server)
+        // The first look at the network would undo this.
+        try await until("the network is known") { library.hasNetwork }
+        library.downloads.isOnMobileData = true
         player.play([song], bySiri: true)
-        try await until("it streams again") { player.time > 1 }
-        player.pause()
-        try await until("it pauses") { !player.isOn }
-        player.seek(to: 30)
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertFalse(player.isOn, "Jumping while paused started it")
-        XCTAssertEqual(player.time, 30)
-        player.resume()
-        try await until("it plays from there") { player.isPlaying && player.time > 30.5 && player.time < 35 }
+        try await until("it streams") { player.isPlaying && player.time > 1 }
+        XCTAssertEqual(arrived(), before)
+        player.seek(to: 40)
+        try await until("it plays on from there") { player.isPlaying && player.time > 40.5 && player.time < 45 }
+        XCTAssertEqual(arrived().subtracting(before).count, 1)
+    }
+
+    func testAnArrivingSongGoesOnAfterADrop() async throws {
+        try await connect()
+        let track = try await flac(192_000)
+        let (whole, _) = try await URLSession.shared.data(from: server.stream(track))
+        let song = ArrivingSong(track, from: server)
+        defer { song.cancel() }
+        song.startOrResume()
+        while song.received == 0 { await Task.yield() }
+        song.task?.cancel()
+        let atDrop = song.received
+        XCTAssertLessThan(atDrop, whole.count, "It arrived too fast to interrupt")
+        try await song.finished()
+        XCTAssertEqual(try Data(contentsOf: song.file), whole)
+
+        let missing = ArrivingSong(self.track("missing"), from: server)
+        missing.startOrResume()
+        do { try await missing.finished(); XCTFail("An error isn't a song") } catch {}
     }
 
     func testAServerCanMoveToANewAddress() async throws {

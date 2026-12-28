@@ -4,6 +4,19 @@ import MediaPlayer
 import Observation
 import SwiftUI
 
+/// iOS suspends the app soon after the sound stops, and closes it if it holds on to extra time for too long.
+@MainActor
+private final class ExtraTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() { id = UIApplication.shared.beginBackgroundTask { [weak self] in MainActor.assumeIsolated { self?.end() } } }
+
+    func end() {
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
 @MainActor @Observable
 final class Player {
     enum Repeat: String, Codable { case off, all, one }
@@ -45,9 +58,9 @@ final class Player {
     @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored private var recoveries = 0
     @ObservationIgnored private var fetching: Task<Void, Never>?
-    @ObservationIgnored private var whole: (id: String, file: URL)? {
-        didSet { if let old = oldValue?.file, old != whole?.file { try? FileManager.default.removeItem(at: old) } }
-    }
+    static let savesOnMobileDataKey = "savesStreamsOnMobileData"
+    @ObservationIgnored private var arriving: [String: ArrivingSong] = [:]
+    @ObservationIgnored private var inOrder: Task<Void, Error>?
     @ObservationIgnored private var stall: Task<Void, Never>?
 
     init(library: Library) {
@@ -102,9 +115,16 @@ final class Player {
     }
 
     func pause() {
-        if isReconnecting || isFetching { unload(at: target ?? heard.last) }
+        if isReconnecting || isFetching { waitForPlay(at: target ?? heard.last) }
         av.pause()
         publishState()
+        if let song = current.flatMap({ arriving[$0.id] }), song.isArriving {
+            Task {
+                let extra = ExtraTime()
+                try? await song.finished()
+                extra.end()
+            }
+        }
     }
 
     func resume() {
@@ -114,8 +134,7 @@ final class Player {
         av.play()
     }
 
-    /// Pressing play loads the song again from here.
-    private func unload(at seconds: Double) {
+    private func waitForPlay(at seconds: Double) {
         stopRecovering()
         target = seconds
         seeks += 1
@@ -153,8 +172,8 @@ final class Player {
         publishState()
         if isReconnecting || isFetching { return }
         guard let item = av.currentItem else { return }
-        if needsWholeFile(at: goal) {
-            if isPlaying { load(index, at: goal) } else { unload(at: goal) }
+        if isStreaming, current?.format == "FLAC", goal >= 1 {
+            if isPlaying { load(index, at: goal) } else { waitForPlay(at: goal) }
             return
         }
         seeks += 1
@@ -328,20 +347,21 @@ final class Player {
 
     /// iOS guesses where to jump to in a streamed FLAC and ignores its seek table. The sound can be a minute off the time it shows.
     private func needsWholeFile(at seconds: Double) -> Bool {
-        guard seconds >= 1, let current, current.format == "FLAC", whole?.id != current.id else { return false }
+        guard seconds >= 1, let current, current.format == "FLAC", arriving[current.id]?.isDone != true else { return false }
         return library.localFile(current) == nil && library.server != nil
     }
 
     private func fetch(_ track: Track, from server: Server) {
         isFetching = true
-        // Nothing plays meanwhile, so iOS would suspend the app.
-        let extra = UIApplication.shared.beginBackgroundTask()
+        let song = arriving[track.id] ?? ArrivingSong(track, from: server)
+        arriving[track.id] = song
+        song.startOrResume()
+        let extra = ExtraTime()
         fetching = Task {
-            defer { UIApplication.shared.endBackgroundTask(extra) }
+            defer { extra.end() }
             do {
-                let file = try await Downloads.temporaryFile(track, from: server, onMobileData: true)
-                guard !Task.isCancelled else { return try FileManager.default.removeItem(at: file) }
-                whole = (track.id, file)
+                try await song.finished()
+                guard !Task.isCancelled else { return }
                 load(index, at: target)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -351,9 +371,32 @@ final class Player {
         }
     }
 
+    private var isStreaming: Bool { (av.currentItem?.asset as? AVURLAsset)?.url.isFileURL == false }
+
+    private var savesStreams: Bool {
+        guard !library.downloads.isOnMobileData || UserDefaults.standard.bool(forKey: Self.savesOnMobileDataKey) else { return false }
+        let free = try? URL.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        return free ?? 0 > 1_000_000_000
+    }
+
+    /// A 192 kHz song may need the whole connection for itself.
+    private func downloadInOrder() {
+        let next = upcoming?.id
+        for (id, song) in arriving where id != current?.id && id != next {
+            song.cancel()
+            arriving[id] = nil
+        }
+        let song = current.flatMap { arriving[$0.id] }
+        song?.startOrResume()
+        inOrder?.cancel()
+        inOrder = Task {
+            try await song?.finished()
+            if !Task.isCancelled, let next { arriving[next]?.startOrResume() }
+        }
+    }
+
     private func started(_ item: AVPlayerItem) {
         lastItem = item
-        if whole?.id != current?.id { whole = nil }
         startedAt = target ?? 0
         // Only the same song is ever loaded partway in, and it counts as one play.
         heard = target != nil && heard.seconds > 0 ? (heard.seconds, startedAt, heard.since, heard.isReported) : (0, startedAt, .now, false)
@@ -371,14 +414,24 @@ final class Player {
     }
 
     private func item(for track: Track) -> AVPlayerItem? {
-        if let file = library.localFile(track) ?? (whole?.id == track.id ? whole?.file : nil) {
+        if let file = library.localFile(track) ?? arriving[track.id].flatMap({ $0.isDone ? $0.file : nil }) {
             return AVPlayerItem(asset: AVURLAsset(url: file, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+        }
+        if let song = arriving[track.id] {
+            if track.id == current?.id { song.startOrResume() }
+            return song.item()
+        }
+        if track.format == "FLAC", savesStreams, let server = library.server {
+            let song = ArrivingSong(track, from: server)
+            arriving[track.id] = song
+            return song.item()
         }
         // Precise timing reads the whole song before it plays. On a slow stream, iOS gives up after 9 seconds and kills the playback service.
         return library.server.map { AVPlayerItem(url: $0.stream(track)) }
     }
 
     private func prepareNext() {
+        defer { downloadInOrder() }
         if let upcoming, upcoming.item === av.currentItem { return }
         let next = repeats == .one ? index : following(wrapping: repeats == .all)
         if let upcoming, let next, upcoming.id == queue[next].id { return self.upcoming = (upcoming.item, next, upcoming.id) }
@@ -420,9 +473,17 @@ final class Player {
         publishState()
         stall?.cancel()
         guard isBuffering, let current, library.localFile(current) == nil else { return }
-        // A stream over a dead connection can wait forever without an error.
         stall = Task {
-            try? await Task.sleep(for: .seconds(10))
+            if let song = arriving[current.id] {
+                // It reconnects by itself, but iOS suspends the app if nothing plays.
+                let extra = ExtraTime()
+                defer { extra.end() }
+                while !Task.isCancelled, song.isArriving { try? await Task.sleep(for: .seconds(1)) }
+                try? await Task.sleep(for: .seconds(3))
+            } else {
+                // A stream over a dead connection can wait forever without an error.
+                try? await Task.sleep(for: .seconds(10))
+            }
             if !Task.isCancelled, recoveries < 3 { failed(nil) }
         }
     }
@@ -442,9 +503,8 @@ final class Player {
         isReconnecting = true
         recovery?.cancel()
         recovery = Task {
-            // iOS suspends the app soon after the sound stops.
-            let extra = UIApplication.shared.beginBackgroundTask()
-            defer { UIApplication.shared.endBackgroundTask(extra) }
+            let extra = ExtraTime()
+            defer { extra.end() }
             for pause in [1, 2, 4, 8, 12, 20] {
                 try? await Task.sleep(for: .seconds(pause))
                 guard !Task.isCancelled else { return }
@@ -460,6 +520,7 @@ final class Player {
     private func failed(_ error: Error?) {
         guard !isReconnecting else { return }
         av.pause()
+        if isStreaming, let current, arriving[current.id]?.isDone == true { return load(index, at: target ?? heard.last) }
         if let current, library.localFile(current) == nil, library.server != nil, !Track.isImported(current.id), recoveries < 3 { return recover() }
         failure = error?.localizedDescription ?? "This track isn't on this iPhone, and no server is set up."
         Task { await library.checkServer() }

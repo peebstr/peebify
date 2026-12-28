@@ -22,8 +22,9 @@ tar -xzf "$work/navidrome.tar.gz" -C "$work/bin"
 cp /System/Library/Sounds/*.aiff "$work/music"
 # Noise, because silence would be too small to need streaming.
 python3 -c 'import os, sys, wave
-file = wave.open(sys.argv[1], "wb"); file.setparams((1, 2, 44100, 0, "NONE", "")); file.writeframes(os.urandom(88200 * 90))' "$work/long.wav"
-afconvert -f flac -d flac "$work/long.wav" "$work/music/long.flac"
+for name, rate in ("long", 44100), ("hires", 192000):
+    file = wave.open(sys.argv[1] + "/" + name + ".wav", "wb"); file.setparams((1, 2, rate, 0, "NONE", "")); file.writeframes(os.urandom(rate * 2 * 90))' "$work"
+for name in long hires; do afconvert -f flac -d flac "$work/$name.wav" "$work/music/$name.flac"; done
 
 start() { # port, whether covers can be uploaded
   local url="http://127.0.0.1:$1" token

@@ -35,6 +35,7 @@ struct SettingsView: View {
     @AppStorage(Lyrics.onlineKey) private var onlineLyrics = true
     @AppStorage(ArtistInfo.onlineKey) private var onlineArtists = true
     @AppStorage(Player.showsHigherKey) private var showsHigher = false
+    @AppStorage(Player.savesOnMobileDataKey) private var savesOnMobileData = false
     @State private var showsImporter = false
     @Environment(\.dismiss) private var dismiss
 
@@ -57,6 +58,12 @@ struct SettingsView: View {
                     } set: { library.downloads.mobileData = $0 ? .refused : .allowed }) { label("Download on Wi-Fi only", "wifi") }.tint(.green)
                 } footer: {
                     Text("For downloads from your server. Hotspots count as mobile data.")
+                }
+                .listRowBackground(Color.white.opacity(0.08))
+                Section {
+                    Toggle(isOn: $savesOnMobileData) { label("Load whole songs on mobile data", "arrow.down.to.line") }.tint(.green)
+                } footer: {
+                    Text("Peebify loads all of a FLAC song while it plays, as it does on Wi-Fi, so you can jump around in it. Songs you skip use more data.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {

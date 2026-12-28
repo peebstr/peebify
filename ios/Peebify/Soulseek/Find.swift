@@ -93,8 +93,7 @@ struct Find: Identifiable, Hashable, Codable {
         return "Soulseek/\(artist)/\(album)/\(Self.clean("\(place) - \(title)")).flac"
     }
 
-    /// Moves a finished download into the library and returns its path there. Never replaces a song.
-    func store(_ download: URL, in root: URL = Storage.imports) throws -> String {
+    func moveIntoLibrary(_ download: URL, in root: URL = Storage.imports) throws -> String {
         let manager = FileManager.default
         let path = path(taggedWith: format == "FLAC" ? FLACFile(url: download)?.tags ?? [:] : [:]) as NSString
         var (place, copy) = (path as String, 1)

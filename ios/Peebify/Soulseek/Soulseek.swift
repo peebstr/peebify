@@ -23,7 +23,7 @@ final class Soulseek {
         var received: UInt64 = 0
         var date = Date.now
         var verdict: Inspector.Verdict?
-        /// Where it is among the imports. Empty in downloads saved before 0.6.
+        /// Optional so that older saved downloads still load.
         var storedPath: String?
         var meter = Meter()
         var id: String { find.id }
@@ -870,7 +870,7 @@ final class Soulseek {
                 }
                 return true
             }
-            let path = try find.store(Self.partial(find))
+            let path = try find.moveIntoLibrary(Self.partial(find))
             update(user, find.path) { ($0.state, $0.storedPath) = (.done, path) }
             if find.isLossless {
                 Task {

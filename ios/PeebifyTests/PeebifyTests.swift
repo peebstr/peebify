@@ -491,7 +491,7 @@ final class PeebifyTests: XCTestCase {
             // The checksum of the sound is the end of the first block.
             data.replaceSubrange(26..<42, with: [UInt8](repeating: sound, count: 16))
             try (data + Data(repeating: 9, count: length)).write(to: download)
-            let path = try Find(user: "u", path: remote, size: 1).store(download, in: root)
+            let path = try Find(user: "u", path: remote, size: 1).moveIntoLibrary(download, in: root)
             XCTAssertFalse(FileManager.default.fileExists(atPath: download.path))
             XCTAssert(FileManager.default.fileExists(atPath: root.appending(path: path).path(percentEncoded: false)), path)
             return path

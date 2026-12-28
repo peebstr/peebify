@@ -44,12 +44,12 @@ final class Downloads: NSObject {
         return saved.contains(name) ? Storage.downloads.appending(path: name) : nil
     }
 
-    private struct NotAudio: LocalizedError { let errorDescription: String? = "The server didn't send the audio file." }
+    struct NotAudio: LocalizedError { let errorDescription: String? = "The server didn't send the audio file." }
 
     /// Subsonic sends errors as JSON or XML with status 200.
-    nonisolated private static func isAudio(_ response: URLResponse?) -> Bool {
+    nonisolated static func isAudio(_ response: URLResponse?) -> Bool {
         let type = response?.mimeType ?? ""
-        return (response as? HTTPURLResponse)?.statusCode == 200
+        return [200, 206].contains((response as? HTTPURLResponse)?.statusCode)
             && (type.hasPrefix("audio/") || ["application/ogg", "application/octet-stream"].contains(type))
     }
 
@@ -59,7 +59,7 @@ final class Downloads: NSObject {
         request.allowsExpensiveNetworkAccess = onMobileData
         let location: URL, response: URLResponse
         do { (location, response) = try await URLSession.shared.download(for: request) } catch {
-            // URLSession keeps the part it has, to resume later. This can also stop another one of these, which can be tried again.
+            // URLSession keeps the part it has, to resume later. Nothing else here downloads this way.
             Storage.clearTemporary(["CFNetworkDownload_"])
             throw error
         }

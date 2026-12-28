@@ -27,6 +27,7 @@ body:
     id: version
     attributes:
       label: Peebify version
+      description: It's at the bottom of Peebify's Settings. In 0.7.1 and older, look in the iPhone's Settings, General, iPhone Storage, Peebify.
       placeholder: 0.6.0
     validations:
       required: true

@@ -45,45 +45,40 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { ServerView().blackPage() } label: { row("Server", "server.rack", server) }
                     NavigationLink { SoulseekSettings().blackPage() } label: { row("Soulseek", "point.3.connected.trianglepath.dotted", account) }
-                }
+                } header: { header("Accounts") }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    NavigationLink { StorageView().blackPage() } label: { label("Storage", "internaldrive") }
+                    NavigationLink { StorageView().blackPage() } label: { label("Storage and export", "internaldrive") }
                     Button { showsImporter = true } label: { label("Import files", "square.and.arrow.down") }
-                }
+                } header: { header("Music on this iPhone") }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
                     Toggle(isOn: Binding {
                         library.downloads.mobileData != .allowed
                     } set: { library.downloads.mobileData = $0 ? .refused : .allowed }) { label("Download on Wi-Fi only", "wifi") }.tint(.green)
-                } footer: {
-                    Text("For downloads from your server. Hotspots count as mobile data.")
-                }
-                .listRowBackground(Color.white.opacity(0.08))
-                Section {
                     Toggle(isOn: $savesOnMobileData) { label("Load whole songs on mobile data", "arrow.down.to.line") }.tint(.green)
-                } footer: {
-                    Text("Peebify loads all of a FLAC song while it plays, as it does on Wi-Fi, so you can jump around in it. Songs you skip use more data.")
-                }
-                .listRowBackground(Color.white.opacity(0.08))
-                Section {
-                    Toggle(isOn: $showsHigher) { label("Show all rate changes", "waveform") }.tint(.green)
-                } footer: {
-                    Text("Tap the quality in the player to see when a song plays at a lower sample rate than its own. This shows higher rates too, which lose nothing.")
+                } header: { header("Mobile data") } footer: {
+                    Text("Whole FLAC songs let you jump around in them, but songs you skip use more data. On Wi-Fi they always load whole. Hotspots count as mobile data.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
                     Toggle(isOn: $onlineLyrics) { label("Lyrics from LRCLIB", "quote.bubble") }.tint(.green)
-                } footer: {
-                    Text("LRCLIB gets the title, artist, album and length of songs whose lyrics you open or that you download.")
+                    Toggle(isOn: $onlineArtists) { label("Look up artists online", "person") }.tint(.green)
+                    if onlineArtists { NavigationLink { FanartView().blackPage() } label: { row("fanart.tv key", "key", Fanart.key == nil ? "None" : "Saved") } }
+                } header: { header("Online lookups") } footer: {
+                    Text("LRCLIB gets the title, artist, album and length of songs whose lyrics you open or that you download.\n\nYour server is asked about artists first. If it has no photo or biography, fanart.tv gets the artist's MusicBrainz id if you added a key, and TheAudioDB gets the id or the name.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Toggle(isOn: $onlineArtists) { label("Look up artists online", "person") }.tint(.green)
-                    if onlineArtists { NavigationLink { FanartView().blackPage() } label: { row("fanart.tv key", "key", Fanart.key == nil ? "None" : "Saved") } }
-                } footer: {
-                    Text("Your server is asked first. If it has no photo or biography, fanart.tv gets the artist's MusicBrainz id if you added a key, and TheAudioDB gets the id or the name. Turned off, neither gets anything.")
+                    Toggle(isOn: $showsHigher) { label("Show all rate changes", "waveform") }.tint(.green)
+                } header: { header("Player") } footer: {
+                    Text("Tap the quality in the player to see when a song plays at a lower sample rate than its own. This shows higher rates too, which lose nothing.")
                 }
+                .listRowBackground(Color.white.opacity(0.08))
+                Section {
+                    LabeledContent { Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") } label: { label("Version", "info.circle") }
+                    SwiftUI.Link(destination: URL(string: "https://github.com/peebstr/peebify/issues/new/choose")!) { label("Report a bug", "ladybug") }
+                } header: { header("About") }
                 .listRowBackground(Color.white.opacity(0.08))
             }
             .scrollContentBackground(.hidden)
@@ -105,6 +100,8 @@ struct SettingsView: View {
         }
     }
 
+    private func header(_ title: String) -> some View { Text(title).font(.mono(.footnote, .bold)) }
+
     private func row(_ title: String, _ icon: String, _ value: String) -> some View {
         LabeledContent { Text(value) } label: { label(title, icon) }
     }
@@ -117,6 +114,7 @@ extension View {
     /// For pages opened inside a sheet, which iOS makes grey.
     func blackPage() -> some View { containerBackground(.black, for: .navigation) }
 
+    /// Goes before a page's own toolbar, or iOS puts the settings button left of the others.
     func tabRoot(_ name: String) -> some View {
         navigationTitle(name).navigationBarTitleDisplayMode(.inline).toolbar(removing: .title).modifier(SettingsButton())
     }
@@ -127,7 +125,10 @@ private struct SettingsButton: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { isOpen = true } } }
+            .toolbar {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { isOpen = true } }
+            }
             .sheet(isPresented: $isOpen) { SettingsView() }
     }
 }

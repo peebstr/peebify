@@ -17,8 +17,8 @@ struct LibraryView: View {
                 if library.tracks.isEmpty { EmptyLibrary() } else { content }
             }
             .libraryDestinations()
-            .toolbar { toolbar }
             .tabRoot("Library")
+            .toolbar { toolbar }
             .sheet(isPresented: $showsFilter) { FilterView() }
         }
     }

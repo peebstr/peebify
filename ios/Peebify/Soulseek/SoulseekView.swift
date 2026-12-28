@@ -33,12 +33,12 @@ struct SoulseekView: View {
             .navigationDestination(for: Place.self) { place in
                 if case .inside(let catalog, let folder) = place { FolderView(catalog: catalog, folder: folder).pageTitle(folder.isEmpty ? catalog.user : Catalog.name(folder)) } else { CatalogView(place: place) }
             }
+            .tabRoot("Soulseek")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Messages", systemImage: soulseek.unread > 0 ? "envelope.badge" : "envelope") { showsMessages = true }
                 }
             }
-            .tabRoot("Soulseek")
             .sheet(isPresented: $showsSignIn) { Sheet { SoulseekSettings() } }
             .sheet(isPresented: $showsMessages) { SoulseekMessages() }
         }

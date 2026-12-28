@@ -77,7 +77,7 @@ struct StorageView: View {
         }
         .scrollContentBackground(.hidden)
         .overlay { if usage == nil { ProgressView() } }
-        .navigationTitle("Storage")
+        .navigationTitle("Storage and export")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: [library.tracks.count, library.duplicates.count, library.downloads.saved.count]) { await measure() }
     }

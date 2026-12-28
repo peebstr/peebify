@@ -481,8 +481,13 @@ final class Player {
                 while !Task.isCancelled, song.isArriving { try? await Task.sleep(for: .seconds(1)) }
                 try? await Task.sleep(for: .seconds(3))
             } else {
-                // A stream over a dead connection can wait forever without an error.
-                try? await Task.sleep(for: .seconds(10))
+                // A stream over a dead connection can wait forever without an error, but a slow one only needs time.
+                var (seen, quiet) = (bufferedEnd, 0)
+                while !Task.isCancelled, quiet < 10 {
+                    try? await Task.sleep(for: .seconds(1))
+                    quiet = bufferedEnd > seen ? 0 : quiet + 1
+                    seen = max(seen, bufferedEnd)
+                }
             }
             if !Task.isCancelled, recoveries < 3 { failed(nil) }
         }
@@ -498,6 +503,8 @@ final class Player {
     }
 
     private func recover() {
+    private var bufferedEnd: Double { av.currentItem?.loadedTimeRanges.map { $0.timeRangeValue.end.seconds }.max() ?? 0 }
+
         let position = index
         recoveries += 1
         isReconnecting = true

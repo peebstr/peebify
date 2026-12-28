@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Peebify
 
@@ -132,6 +133,49 @@ final class PlaylistTests: XCTestCase {
         player.seek(to: 40)
         try await until("it plays on from there") { player.isPlaying && player.time > 40.5 && player.time < 45 }
         XCTAssertEqual(arrived().subtracting(before).count, 1)
+    }
+
+    private func setSpeed(_ speed: String) async throws { _ = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:48544/\(speed)")!) }
+
+    private func seconds(_ count: Int, _ check: () -> Bool = { false }) async throws {
+        for _ in 0..<count * 10 where !check() { try await Task.sleep(for: .milliseconds(100)) }
+    }
+
+    /// Mobile data is the plain stream, without a file.
+    private func slowPlayer() async throws -> (library: Library, player: Player, song: Track) {
+        try await connect("NAVIDROME_SLOW")
+        try await setSpeed("0")
+        let song = try await flac(44100), library = Library(), player = Player(library: library)
+        try await library.signIn(server)
+        try await until("the network is known") { library.hasNetwork }
+        library.downloads.isOnMobileData = true
+        return (library, player, song)
+    }
+
+    func testASlowStreamIsNotCutOff() async throws {
+        let (library, player, song) = try await slowPlayer()
+        defer { player.pause(); library.signOut() }
+        // The song needs about 90,000 bytes a second.
+        try await setSpeed("30000")
+        player.play([song], bySiri: true)
+        var (waits, longest) = (0, 0)
+        for _ in 0..<60 {
+            try await Task.sleep(for: .seconds(1))
+            waits = player.isBuffering ? waits + 1 : 0
+            longest = max(longest, waits)
+            print("SLOW buffering \(player.isBuffering) reconnecting \(player.isReconnecting) at \(player.time)")
+            XCTAssertFalse(player.isReconnecting, "It gave up on a slow stream")
+            if player.isReconnecting { break }
+        }
+        XCTAssertGreaterThan(longest, 10, "It never waited long enough to tell")
+        XCTAssertGreaterThan(player.time, 2)
+        // Nothing arrives any more, but the connection stays open.
+        try await setSpeed("1")
+        try await seconds(60) { player.isReconnecting }
+        XCTAssertTrue(player.isReconnecting, "It never noticed the dead stream")
+        try await setSpeed("0")
+        try await seconds(20) { player.isPlaying && !player.isBuffering && !player.isReconnecting }
+        XCTAssertTrue(player.isPlaying && !player.isReconnecting, "It didn't go on")
     }
 
     func testAnArrivingSongGoesOnAfterADrop() async throws {

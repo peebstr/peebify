@@ -44,8 +44,47 @@ start() { # port, whether covers can be uploaded
   done
   echo "Navidrome found no songs." >&2; tail "$work/$1.log" >&2; exit 1
 }
+# Passes everything on to the first server. http://127.0.0.1:48544/<bytes a second> sets the speed, "off" hangs up.
+python3 - >"$work/slow.log" 2>&1 <<'PY' &
+import socket, threading, time
+speed, links = "0", set()
+def pipe(source, target, limited):
+    global speed
+    try:
+        while True:
+            rate = int(speed) if limited and speed not in ("0", "off") else 0
+            data = source.recv(max(256, rate // 10) if rate else 65536)
+            if not data: break
+            if rate: time.sleep(len(data) / rate)
+            target.sendall(data)
+    except OSError: pass
+    for link in (source, target):
+        try: link.shutdown(socket.SHUT_RDWR)
+        except OSError: pass
+def listen(port, serve):
+    door = socket.create_server(("127.0.0.1", port), backlog=50)
+    while True: threading.Thread(target=serve, args=(door.accept()[0],), daemon=True).start()
+def forward(client):
+    if speed == "off": return client.close()
+    server = socket.create_connection(("127.0.0.1", 48541))
+    links.update((client, server))
+    threading.Thread(target=pipe, args=(client, server, False), daemon=True).start()
+    pipe(server, client, True)
+def control(client):
+    global speed
+    speed = client.recv(1000).split()[1].decode()[1:]
+    if speed == "off":
+        for link in list(links):
+            try: link.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+    links.clear() if speed == "off" else None
+    client.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); client.close()
+threading.Thread(target=listen, args=(48544, control), daemon=True).start()
+listen(48543, forward)
+PY
+servers+=($!)
 start 48541 true
 start 48542 false
 
-TEST_RUNNER_NAVIDROME=http://127.0.0.1:48541 TEST_RUNNER_NAVIDROME_WITHOUT_COVERS=http://127.0.0.1:48542 \
+TEST_RUNNER_NAVIDROME=http://127.0.0.1:48541 TEST_RUNNER_NAVIDROME_SLOW=http://127.0.0.1:48543 TEST_RUNNER_NAVIDROME_WITHOUT_COVERS=http://127.0.0.1:48542 \
   xcodebuild test -project Peebify.xcodeproj -scheme Peebify -destination "platform=iOS Simulator,name=$device" "$@"

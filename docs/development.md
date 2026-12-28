@@ -1,0 +1,31 @@
+# Development
+
+Open `ios/Peebuz.xcodeproj`. I build it with Xcode 27.3.
+
+The app loads the library with an empty `search3` query, so other Subsonic servers have to support that.
+
+## Build an IPA
+
+```sh
+ios/build-ipa.sh
+```
+
+The result is `ios/build/Peebuz.ipa`.
+
+Pushing a change in `ios/` to `main` builds the IPA and publishes it as a release. The last number of the version goes up by one each time. To pick the version yourself, end a commit message with a line of its own:
+
+```
+Version: 0.4.0
+```
+
+You can also run the workflow by hand and type a version. It has to be 0.x.x and newer than the last one.
+
+## Test
+
+```sh
+ios/test.sh <simulator name> -only-testing:PeebuzTests
+```
+
+The script downloads Navidrome, runs two temporary servers on this Mac for the playlist tests, and deletes them afterwards. It needs a Mac with Apple silicon. If you run the tests in Xcode, the playlist sync tests are skipped.
+
+The UI tests need a real server. They are skipped unless you set `TEST_RUNNER_PEEBUZ_SERVER`, `TEST_RUNNER_PEEBUZ_USER` and `TEST_RUNNER_PEEBUZ_PASSWORD`.

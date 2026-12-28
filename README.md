@@ -1,84 +1,81 @@
-<img src="logo.svg" width="96" alt="Peebuz logo">
+<p align="center"><img src="docs/images/logo.png" width="112" alt=""></p>
 
-# Peebuz
+<h1 align="center">Peebuz</h1>
 
-An iPhone music player for FLAC files on your own [Navidrome](https://www.navidrome.org) server. It also plays files stored on the phone, for when the server is off.
+<p align="center">A FLAC player for iPhone that streams from your <a href="https://www.navidrome.org">Navidrome</a> server<br>and has <a href="https://www.slsknet.org">Soulseek</a> built in.</p>
 
-I wanted to see what I was listening to, so the player shows the format, bit depth and sample rate under the seek bar (`FLAC · 24-bit · 48 kHz`). If the phone converts the song to another rate for your headphones or speaker, that shows below it.
+<p align="center"><b><a href="../../releases/latest">Download</a></b> · <a href="#install">Install</a> · <a href="docs/using.md">Guide</a> · <a href="docs/development.md">Development</a></p>
 
-Files are streamed as they are and never transcoded. If the connection drops, Peebuz picks the song up from the same spot when the server answers again. You can download songs, albums, playlists, or everything by an artist, or import your own files from the Files app. Downloads from your server wait for Wi-Fi unless you allow mobile data, and Peebuz asks the first time. The queue, shuffle, repeat, AirPlay and lock screen controls are there too, and Peebuz remembers the queue and your place in it.
+<p align="center"><img src="docs/images/hero.png" width="820" alt="The home screen, the player and synced lyrics"></p>
 
-Favorites sync with Navidrome. Songs you play for half their length, or four minutes, are added to your play counts there and to the history next to the queue. Anything you play or favorite while the server is off is sent later.
+## Soulseek on the phone
 
-Playlists sync with Navidrome too, and you can change them while the server is off. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them. If the same playlist was changed in both places, you get both versions. Playlists can have a description and a cover from your photos, which sync as well. Covers need Navidrome 0.61 or newer.
+Plenty of apps play music from Navidrome. This one can also search Soulseek and download from it, straight from your iPhone, with nothing extra to run on a server.
 
-Home has what you played and added last, your favorites, and three mixes that fill themselves: most played, forgotten and never played. They use Navidrome's play counts, so plays from other apps count too. Filters narrow the library by quality, genre, date added, and whether a song is on the phone.
+- The best quality comes first, grouped by folder.
+- Songs you already have are marked, and so are copies better than yours.
+- Downloads land in your library and are checked for fakes.
+- You can open a folder, or everything a person shares.
 
-Swipe a song right to queue it. Hold a song, album, artist or playlist for more. To change several songs at once, tap "..." above a list, then Select songs. The phone button in the library shows only what plays without the server. In the player, swipe the cover to change songs, and tap the artist or album name to open it.
+Signing in with a new username creates your account. [Read this before you use it](docs/soulseek.md): your password travels unencrypted, and people you connect to can see your IP address. Only download and share music you have the right to.
 
-Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings. If the lyrics are wrong or not synced, the player's menu can look them up again.
+## See when a song is downsampled
 
-An artist's page lists their albums by year and the songs they appear on. The photo and biography come from [TheAudioDB](https://www.theaudiodb.com), which gets the artist's name when you open the page. It finds artists by name only, so it doesn't know everyone and can mix up two with the same name. You can turn this off in Settings too.
+The player shows the format, bit depth and sample rate of the file. Tap it, and an arrow appears if your phone plays the song at a lower rate than its own. Here a 96 kHz song goes to a speaker that runs at 48 kHz.
 
-You can correct an imported song's title, artist, album or cover, by hand, from your photos or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title, artist, album, track number and length there. FLAC files tagged with Picard are looked up by the MusicBrainz ids in them. You can correct a whole album at once too. In FLAC files the corrections are written to the tags. The sound stays the same, and you can go back to the original details. For other formats they stay in Peebuz, and the file isn't changed. Song info, in the menu when you hold a song, has this, the file's format and size, a quality check, and buttons to share or delete the file. Checking a song that's only on the server downloads it, then deletes the copy. Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other.
+<p align="center"><img src="docs/images/quality.png" width="720" alt="The quality label before and after a tap: 96 kHz, then 96 to 48 kHz"></p>
 
-Say "play music in Peebuz" and Siri resumes the last song, or shuffles the library if nothing was playing. On iOS 27 you can also ask for a song, album or artist, or your favorites.
+Peebuz streams your files without transcoding them.
 
-The Soulseek tab searches the [Soulseek](https://www.slsknet.org) network and puts the best quality first, grouped by folder. Downloads go into your library. Tap a folder to open it, or hold it to see everything that person shares.
+## Find fake lossless files
 
-Results you already own are marked, and so are copies better than yours. After a lossless download, Peebuz looks at the sound and tells you if the file was probably made from an MP3 or a lower sample rate. It's a hint: it can miss fakes, 320 kbps MP3s above all, and it can be wrong.
+A FLAC made from an MP3 sounds no better than the MP3. Peebuz looks at the sound itself for the hard cutoff that lossy formats leave behind, and for files saved at a higher rate or depth than they really have.
 
-A few things to know about it:
+<p align="center"><img src="docs/images/check.png" width="400" alt="A warning: Likely made from a lossy file, stops at 17 kHz"></p>
 
-- Soulseek sends your password unencrypted, so use one you don't use anywhere else. People you connect to can see your IP address.
-- Sharing is off until you turn it on. It then shares every song stored on the phone while Peebuz is running. Others can browse and download them, but their searches won't find them yet.
-- Downloads ask iOS to keep running when you leave the app, and show their progress on the lock screen. iOS can still stop them. They fail if both sides are behind a router that blocks incoming connections.
-- On mobile data, others can't connect to you, so you only get results from people you can connect to. If searches or downloads fail, the connection log in Settings, Soulseek shows why.
-- Only download and share music you have the right to.
+The check can be wrong, and it can miss fakes, 320 kbps MP3s above all.
 
-There is no CarPlay app. This is a personal project, and it has had little testing outside the iOS simulator, and only with a small library.
+## Play offline
+
+Download songs, albums, playlists, or everything by an artist, or import your own files. When the server is off, the library dims what can't play.
+
+You can still change playlists and favorites, and your plays are still counted. Peebuz sends it all once the server is back. If a playlist was changed in both places, you get both versions. If the connection drops during a song, it picks up from the same spot.
+
+## The rest
+
+<p align="center"><img src="docs/images/screens.png" width="820" alt="Albums, an album, a playlist, and the menu you get by holding a song"></p>
+
+- Synced lyrics from the file, your server or [LRCLIB](https://lrclib.net). Tap a line to jump to it.
+- Mixes of what you play most, haven't played in months, or never played.
+- Filters by quality, genre, date added and what's on the phone.
+- A queue you can reorder, with undo, that's still there after a restart.
+- Details of imported songs you can correct by hand or from [MusicBrainz](https://musicbrainz.org), saved in a FLAC file's own tags.
+- Siri, AirPlay and lock screen controls.
+
+The [guide](docs/using.md) explains each of these.
 
 ## Install
 
-You need iOS 26.1 or later.
+You need iOS 26.1 or later, and a Navidrome server unless you only play files on the phone. Peebuz isn't on the App Store.
 
-If you have a Mac, open `ios/Peebuz.xcodeproj` in Xcode, pick your team under Signing & Capabilities and run it on your phone. I build it with Xcode 27.3.
+- With a Mac: open `ios/Peebuz.xcodeproj` in Xcode, pick your team under Signing & Capabilities, and run it on your phone.
+- Without one: download `Peebuz.ipa` from the [latest release](../../releases/latest) and install it with Sideloadly, AltStore or SideStore. They sign it with your Apple ID.
 
-Otherwise, download `Peebuz.ipa` from the [latest release](../../releases/latest) and install it with Sideloadly, AltStore or SideStore. The IPA is unsigned, so those tools sign it with your Apple ID. On a free Apple account it stops opening after 7 days unless you refresh it.
+On a free Apple account, the app stops opening after 7 days unless you refresh it.
 
-## Server
+## Connect your server
 
 Set up Navidrome with [their guide](https://www.navidrome.org/docs/installation/), then enter its address and your account in the app.
 
 Use HTTPS, because iOS blocks plain HTTP to most addresses. If your server is on Tailscale, [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) gives you an HTTPS address, and the phone has to be connected to Tailscale to reach it.
 
-Other Subsonic servers might work, but I haven't tried any. The app loads the library with an empty `search3` query, so the server has to support that.
+Playlist covers need Navidrome 0.61 or newer. Other Subsonic servers might work, but I haven't tried any.
 
-## Build an IPA
+## Limits
 
-```sh
-ios/build-ipa.sh
-```
-
-The result is `ios/build/Peebuz.ipa`.
-
-Pushing a change in `ios/` to `main` builds the IPA and publishes it as a release. The last number of the version goes up by one each time. To pick the version yourself, end a commit message with a line of its own:
-
-```
-Version: 0.4.0
-```
-
-You can also run the workflow by hand and type a version. It has to be 0.x.x and newer than the last one.
-
-## Test
-
-```sh
-ios/test.sh <simulator name> -only-testing:PeebuzTests
-```
-
-The script downloads Navidrome, runs two temporary servers on this Mac for the playlist tests, and deletes them afterwards. It needs a Mac with Apple silicon. If you run the tests in Xcode, the playlist sync tests are skipped.
-
-The UI tests need a real server. They are skipped unless you set `TEST_RUNNER_PEEBUZ_SERVER`, `TEST_RUNNER_PEEBUZ_USER` and `TEST_RUNNER_PEEBUZ_PASSWORD`.
+- There is no CarPlay app, and no iPad or Mac version.
+- This is a personal project. I use it on my iPhone with about 100 songs, so I don't know how it does with a big library.
+- iOS doesn't tell apps the bit depth of the output, or how Bluetooth compresses the sound, so Peebuz can't show either.
 
 ## License
 

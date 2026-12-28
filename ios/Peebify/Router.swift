@@ -27,7 +27,7 @@ final class Router {
     }
 }
 
-enum Shelf: Hashable { case favorites, history, newest }
+enum Shelf: Hashable { case playlists, favorites, history, newest }
 
 private struct Leaving: ViewModifier {
     @Environment(\.dismiss) private var dismiss
@@ -56,6 +56,7 @@ extension View {
             .navigationDestination(for: Genre.self) { GenreView(genre: $0) }
             .navigationDestination(for: Shelf.self) { shelf in
                 switch shelf {
+                case .playlists: PlaylistList().pageTitle("Playlists")
                 case .favorites: FavoritesView()
                 case .newest: NewestView()
                 case .history: HistoryList().pageTitle("History")

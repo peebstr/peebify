@@ -49,11 +49,13 @@ enum Mix: String, CaseIterable {
 }
 
 struct MixGrid: View {
+    @Environment(Library.self) private var library
+    @Environment(Player.self) private var player
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
-            NavigationLink(value: Shelf.favorites) { tile("Favorites", "heart.fill") }.menu(.favorites)
+            Button { player.play(library.tracks, shuffled: true) } label: { tile("Shuffle all", "shuffle") }
             ForEach(Mix.allCases, id: \.self) { mix in NavigationLink(value: mix) { tile(mix.rawValue, mix.icon) }.menu(.mix(mix)) }
         }
         .buttonStyle(.plain)

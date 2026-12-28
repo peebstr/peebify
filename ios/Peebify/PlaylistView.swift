@@ -2,13 +2,11 @@ import SwiftUI
 
 struct PlaylistList: View {
     @Environment(Library.self) private var library
-    @Environment(Router.self) private var router
     @State private var isNaming = false
-    @State private var name = ""
 
     var body: some View {
         List {
-            Button { name = ""; isNaming = true } label: {
+            Button { isNaming = true } label: {
                 PictureRow(title: "New playlist") { Image(systemName: "plus").foregroundStyle(.blue) }.foregroundStyle(.blue)
             }
             .plainRow()
@@ -24,7 +22,22 @@ struct PlaylistList: View {
         }
         .songList()
         .animation(.default, value: library.playlists.all.map(\.id))
-        .alert("New playlist", isPresented: $isNaming) {
+        .newPlaylist(isPresented: $isNaming)
+    }
+}
+
+extension View {
+    func newPlaylist(isPresented: Binding<Bool>) -> some View { modifier(NewPlaylist(isPresented: isPresented)) }
+}
+
+private struct NewPlaylist: ViewModifier {
+    @Environment(Library.self) private var library
+    @Environment(Router.self) private var router
+    @State private var name = ""
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.alert("New playlist", isPresented: $isPresented) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
             Button("Create") {
@@ -33,8 +46,46 @@ struct PlaylistList: View {
                 if let id { router.open(id) }
             }.disabled(name.isBlank)
         }
+        .onChange(of: isPresented) { if isPresented { name = "" } }
+    }
+}
+
+struct PlaylistShelf: View {
+    @Environment(Library.self) private var library
+    @State private var isNaming = false
+
+    var body: some View {
+        let playlists = library.playlists.all
+        SideScroller {
+            NavigationLink(value: Shelf.favorites) {
+                cell("Favorites", library.favoriteTracks.count) { Image(systemName: "heart.fill").font(.mono(.largeTitle)) }
+            }
+            .menu(.favorites)
+            ForEach(playlists) { playlist in
+                let entries = library.entries(playlist)
+                NavigationLink(value: playlist.id) {
+                    cell(playlist.name, entries.count) { Cover(id: playlist.shownCover ?? entries.first?.track.coverID, points: 200) }
+                }
+                .menu(.playlist(playlist.id))
+            }
+            if playlists.isEmpty {
+                Button { isNaming = true } label: { cell("New playlist") { Image(systemName: "plus").font(.mono(.largeTitle)) } }
+            }
+        }
+        .buttonStyle(.plain)
+        .newPlaylist(isPresented: $isNaming)
     }
 
+    private func cell(_ title: String, _ count: Int? = nil, @ViewBuilder picture: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            picture().frame(width: 150, height: 150).background(.white.opacity(0.08)).clipShape(.rect(cornerRadius: 10)).padding(.bottom, 6)
+            Text(title).font(.mono(.subheadline, .medium))
+            if let count { Text("\(count) \(count == 1 ? "song" : "songs")").font(.mono(.footnote)).foregroundStyle(.secondary) }
+        }
+        .nameLines()
+        .frame(width: 150)
+        .contentShape(.rect)
+    }
 }
 
 struct PlaylistRow: View {

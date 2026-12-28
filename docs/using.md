@@ -12,7 +12,7 @@ Say "play music in Peebify" and Siri resumes the last song, or shuffles the libr
 
 ## Library
 
-Home has what you played and added last, your favorites, and three mixes that fill themselves: most played, forgotten and never played. They use Navidrome's play counts, so plays from other apps count too.
+Home starts with your favorites and playlists. Below them are what you played and added last, and three mixes that fill themselves: most played, forgotten and never played. They use Navidrome's play counts, so plays from other apps count too.
 
 Filters narrow the library by quality, genre, date added, and whether a song is on the phone. The phone button in the library shows only what plays without the server.
 

@@ -12,12 +12,11 @@ struct MiniPlayer: View {
                 HStack(spacing: 10) {
                     Cover(id: player.current?.coverID, points: 60).frame(width: 32, height: 32).clipShape(.rect(cornerRadius: 6))
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(player.current?.title ?? "").font(.mono(.subheadline, .medium))
+                        SlidingText(text: player.current?.title ?? "").font(.mono(.subheadline, .medium))
                         Text(player.current?.artist ?? "").font(.mono(.caption2)).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     .contentTransition(.opacity)
-                    Spacer(minLength: 0)
                 }
                 .contentShape(.rect)
                 .animation(.easeInOut(duration: 0.25), value: player.current?.id)

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(Library.self) private var library
-    @Environment(Player.self) private var player
     @Environment(Router.self) private var router
 
     var body: some View {
@@ -41,13 +40,11 @@ struct HomeView: View {
                     OfflineLine()
                 }
                 .padding(.horizontal)
-                Button { player.play(library.tracks, shuffled: true) } label: {
-                    Label("Shuffle everything", systemImage: "shuffle").font(.mono(.headline, .bold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 13)
-                        .frosted(.rect(cornerRadius: 16), interactive: true)
+                VStack(alignment: .leading, spacing: 4) {
+                    NavigationLink(value: Shelf.playlists) { header("Playlists") }
+                        .buttonStyle(.plain).accessibilityHint("Opens all your playlists")
+                    PlaylistShelf()
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal)
                 if !recent.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         NavigationLink(value: Shelf.history) { header("Recently played") }
@@ -84,11 +81,18 @@ private struct AlbumRow: View {
     let albums: [Album]
 
     var body: some View {
+        SideScroller {
+            ForEach(albums) { AlbumCell(album: $0, showsQuality: false).frame(width: 150).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
+struct SideScroller<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
         ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 14) {
-                ForEach(albums) { AlbumCell(album: $0, showsQuality: false).frame(width: 150).fixedSize(horizontal: false, vertical: true) }
-            }
-            .scrollTargetLayout()
+            LazyHStack(alignment: .top, spacing: 14) { content }.scrollTargetLayout()
         }
         .contentMargins(.horizontal, 16, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned)

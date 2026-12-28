@@ -10,7 +10,7 @@ The app loads the library with an empty `search3` query, so other Subsonic serve
 ios/build-ipa.sh
 ```
 
-The result is `ios/build/Peebify.ipa`.
+The result is `ios/build/Peebify.ipa`. To read a crash report, you also need `Peebify-symbols.zip` from the same build.
 
 Pushing a change in `ios/` to `main` runs the tests, builds the IPA and publishes it as a release. Put `[skip ci]` in the last commit message to push without one. The last number of the version goes up by one each time. To pick the version yourself, end a commit message with a line of its own:
 

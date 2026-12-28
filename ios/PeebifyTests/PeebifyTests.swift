@@ -192,6 +192,41 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(ArtistInfo.plain(#"Tom &amp; <b>Ann</b> &quot;live&quot;. <a target="_blank" href="https://www.last.fm/x">Read more on Last.fm</a>."#), "Tom & Ann \"live\".")
     }
 
+    func testTheFanartKeyStaysSecret() async throws {
+        let key = "secret-\(UUID().uuidString)"
+        for header in ["client-key", "api-key"] {
+            let request = Fanart.request("some-id", key: key, header: header)
+            XCTAssertEqual(request.value(forHTTPHeaderField: header), key)
+            XCTAssertEqual(request.url?.absoluteString, "https://webservice.fanart.tv/v3.2/music/some-id")
+        }
+        XCTAssertFalse("\(Fanart.Refused()) \(Fanart.Refused().localizedDescription)".contains(key))
+        let old = Fanart.key
+        defer { if let old { try? Keychain.save(old, "fanart") } else { Keychain.forget("fanart") } }
+        try Keychain.save(key, "fanart")
+        XCTAssertEqual(Fanart.key, key)
+        XCTAssertFalse(UserDefaults.standard.dictionaryRepresentation().values.contains { "\($0)".contains(key) })
+        Keychain.forget("fanart")
+        XCTAssertNil(Fanart.key)
+
+        let reply = #"{"name":"A","artistthumb":[{"id":"1","url":"https://x/1.jpg","likes":"2"},{"id":"2","url":"https://x/2.jpg","likes":"10"}]}"#
+        XCTAssertEqual(try JSONDecoder().decode(Fanart.Reply.self, from: Data(reply.utf8)).best?.absoluteString, "https://x/2.jpg")
+        XCTAssertNil(try JSONDecoder().decode(Fanart.Reply.self, from: Data(#"{"name":"A"}"#.utf8)).best)
+    }
+
+    func testANewFanartKeyFetchesSavedArtistsAgain() throws {
+        let old = Fanart.key
+        defer { if let old { try? Keychain.save(old, "fanart") } else { Keychain.forget("fanart") } }
+        Keychain.forget("fanart")
+        var info = ArtistInfo(text: "Text", photo: Data([1]), photoSource: .audioDB, version: 2)
+        XCTAssertFalse(info.isOutdated)
+        try Keychain.save("key", "fanart")
+        XCTAssertTrue(info.isOutdated)
+        info.askedFanart = true
+        XCTAssertFalse(info.isOutdated)
+        (info.askedFanart, info.photoSource) = (nil, .init(name: "your server"))
+        XCTAssertFalse(info.isOutdated, "the server's photo comes first")
+    }
+
     func testArtistsSavedByOlderVersionsAreFetchedAgain() throws {
         let name = "Test-\(UUID().uuidString)"
         let file = Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).map { String(format: "%02x", $0) }.joined() + ".json")

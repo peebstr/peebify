@@ -79,9 +79,10 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Toggle(isOn: $onlineArtists) { label("Artists from TheAudioDB", "person") }.tint(.green)
+                    Toggle(isOn: $onlineArtists) { label("Look up artists online", "person") }.tint(.green)
+                    if onlineArtists { NavigationLink { FanartView().blackPage() } label: { row("fanart.tv key", "key", Fanart.key == nil ? "None" : "Saved") } }
                 } footer: {
-                    Text("Your server is asked first. If it has no photo or biography, TheAudioDB gets the artist's name or MusicBrainz id when you open their page.")
+                    Text("Your server is asked first. If it has no photo or biography, fanart.tv gets the artist's MusicBrainz id if you added a key, and TheAudioDB gets the id or the name. Turned off, neither gets anything.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
             }

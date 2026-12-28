@@ -17,8 +17,11 @@ struct ArtistInfo: Codable, Equatable {
     var textSource: Source?
     var photoSource: Source?
     var version: Int?
+    var askedFanart: Bool?
 
-    var isOutdated: Bool { version != Self.current }
+    var isOutdated: Bool { version != Self.current || askedFanart != true && photoSource?.name != "your server" && Self.fanartKey != nil }
+    private static var isOnline: Bool { UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true }
+    private static var fanartKey: String? { isOnline ? Fanart.key : nil }
     private var isComplete: Bool { !text.isEmpty && photo != nil }
 
     struct Reply: Decodable {
@@ -55,7 +58,15 @@ struct ArtistInfo: Codable, Equatable {
                 }
             } catch { hasFailed = true }
         }
-        if !info.isComplete, UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true {
+        if info.photo == nil, let key = fanartKey {
+            info.askedFanart = true
+            do {
+                if let id, let photo = try await Fanart.photo(id, key: key) {
+                    (info.photo, info.photoSource) = (photo, .init(name: "fanart.tv", link: Fanart.home.appending(path: "artist/\(id)")))
+                }
+            } catch { hasFailed = true }
+        }
+        if !info.isComplete, isOnline {
             do { if let found = try await audioDB(name, id) { info.fill(from: found) } } catch { hasFailed = true }
         }
         let old = saved(name)

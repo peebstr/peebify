@@ -8,10 +8,10 @@ struct Server: Codable, Equatable {
     var password: String
 
     enum Failure: LocalizedError {
-        case rejected(String), missing, unexpected
+        case rejected(String), signedOut(String), missing, unexpected
         var errorDescription: String? {
             switch self {
-            case .rejected(let message): message
+            case .rejected(let message), .signedOut(let message): message
             case .missing: "The server no longer has this."
             case .unexpected: "The server sent a reply Peebify doesn't understand."
             }
@@ -189,6 +189,8 @@ struct Server: Codable, Equatable {
         let (data, _) = try await URLSession.shared.data(for: request)
         guard let body = try? JSONDecoder.subsonic.decode(Reply.self, from: data).body else { throw Failure.unexpected }
         if body.error?.code == 70 { throw Failure.missing }
+        // Everything is refused then, so it says nothing about this request.
+        if let code = body.error?.code, 40...44 ~= code { throw Failure.signedOut(body.error?.message ?? "The server refused your login.") }
         guard body.status == "ok" else { throw Failure.rejected(body.error?.message ?? "The server refused the request.") }
         return body
     }

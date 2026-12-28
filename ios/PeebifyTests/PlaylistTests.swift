@@ -420,6 +420,45 @@ final class PlaylistTests: XCTestCase {
         }
     }
 
+    func testAWrongPasswordLosesNothing() async throws {
+        try await connect()
+        playlists.create("Unsent", [track(a)])
+        let wrong = Server(url: server.url, user: "me", password: "wrong")
+        do {
+            try await playlists.sync(with: wrong) { true }
+            XCTFail("It was let in")
+        } catch Server.Failure.signedOut {}
+        XCTAssertTrue(playlists.all[0].isUnsent)
+        XCTAssertNil(playlists.problem)
+        try await sync()
+        let there = try await onServer()
+        XCTAssertEqual(there.map(\.name), ["Unsent"])
+    }
+
+    func testPlaysAndFavoritesReachTheServer() async throws {
+        try await connect()
+        let library = Library()
+        defer { library.signOut() }
+        try await library.signIn(server)
+        for _ in 0..<200 where !library.tracks.contains(where: { $0.id == a }) || library.isSyncing { try await Task.sleep(for: .milliseconds(50)) }
+        let song = try XCTUnwrap(library.tracks.first { $0.id == a })
+        let wasFavorite = library.favorites.contains(a)
+        library.toggleFavorite(song)
+        library.played(song, since: .now)
+        var plays = 0
+        for _ in 0..<100 {
+            let favorites = try await server.favorites()
+            plays = try await server.allSongs().first { $0.id == a }?.playCount ?? 0
+            if favorites.contains(a) != wasFavorite, plays > 0 {
+                let recent = try await server.played(since: .now - 3600).songs
+                XCTAssertTrue(recent.contains { $0.id == a && $0.playCount == plays })
+                return
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("They never arrived")
+    }
+
     func testPlaylistsWithoutABaseAsk() async throws {
         try await connect()
         let mix = try await server.createPlaylist("Mix", comment: nil, songs: [a, b])

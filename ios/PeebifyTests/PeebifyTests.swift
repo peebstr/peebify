@@ -321,6 +321,20 @@ final class PeebifyTests: XCTestCase {
         )
     }
 
+    func testARefusedPlayDoesntHoldUpTheRest() throws {
+        let (bad, good) = (Outbox.Play(id: "bad", start: .distantPast), Outbox.Play(id: "good", start: .now))
+        var outbox = Outbox(favorites: ["bad": true, "good": false], plays: [bad, good])
+        for isLast in [false, false, true] {
+            XCTAssertEqual(outbox.givesUp(on: outbox.plays[0]), isLast)
+            XCTAssertEqual(outbox.givesUp(onFavorite: "bad"), isLast)
+            outbox = try JSONDecoder().decode(Outbox.self, from: JSONEncoder().encode(outbox))
+        }
+        XCTAssertEqual(outbox.plays.map(\.id), ["good"])
+        XCTAssertEqual(outbox.favorites, ["good": false])
+        let old = #"{"favorites":{"a":true},"plays":[{"id":"p","start":0}]}"#
+        XCTAssertEqual(try JSONDecoder().decode(Outbox.self, from: Data(old.utf8)).plays.map(\.id), ["p"])
+    }
+
     func testCountsAsPlayed() {
         XCTAssertEqual(Player.countsAsPlayed(200), 100)
         XCTAssertEqual(Player.countsAsPlayed(3600), 240)

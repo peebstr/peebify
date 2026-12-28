@@ -203,20 +203,35 @@ final class Library {
         guard !isSending else { return }
         isSending = true
         defer { isSending = false }
-        while let server, !outbox.isEmpty {
+        var (triedFavorites, triedPlays): (Set<String>, Set<Date>) = ([], [])
+        while let server {
             do {
-                if let (id, isOn) = outbox.favorites.first {
-                    do { try await server.setFavorite(id, isOn) } catch Server.Failure.missing {}
+                if let (id, isOn) = outbox.favorites.first(where: { !triedFavorites.contains($0.key) }) {
+                    do { try await server.setFavorite(id, isOn) } catch Server.Failure.missing {} catch Server.Failure.rejected(let reason) {
+                        guard server == self.server else { continue }
+                        triedFavorites.insert(id)
+                        if outbox.givesUp(onFavorite: id) { gaveUp("the favorite", id, reason) }
+                        continue
+                    }
                     guard server == self.server else { continue }
                     if outbox.favorites[id] == isOn { outbox.favorites[id] = nil }
-                } else if let play = outbox.plays.first {
-                    do { try await server.report(play) } catch Server.Failure.missing {}
+                } else if let play = outbox.plays.first(where: { !triedPlays.contains($0.start) }) {
+                    do { try await server.report(play) } catch Server.Failure.missing {} catch Server.Failure.rejected(let reason) {
+                        guard server == self.server else { continue }
+                        triedPlays.insert(play.start)
+                        if outbox.givesUp(on: play) { gaveUp("a play", play.id, reason) }
+                        continue
+                    }
                     guard server == self.server else { continue }
-                    outbox.plays.removeFirst()
+                    outbox.plays.removeAll { $0 == play }
                     plays.add(play.id, at: play.start)
-                }
+                } else { return }
             } catch { return }
         }
+    }
+
+    private func gaveUp(_ what: String, _ id: String, _ reason: String) {
+        notice = Notice(title: "Your server refused \(what) of \(byID[id]?.title ?? "a song")", text: reason)
     }
 
     private func refreshPlays(from server: Server) async {

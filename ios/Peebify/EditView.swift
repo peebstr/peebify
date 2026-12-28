@@ -68,7 +68,7 @@ struct EditView: View {
                         }
                     }
                 } footer: {
-                    Text("Sends these details, the length and any MusicBrainz ids in the file to MusicBrainz. It's often busy, so this can take up to a minute. " + (track.format == "FLAC"
+                    Text("Sends these details, the length and any MusicBrainz ids in the file to MusicBrainz. It's often busy, so this can take up to a minute. The cover is from the Cover Art Archive, or from TheAudioDB if it has none. " + (track.format == "FLAC"
                         ? "Changes are saved in the file, and you can undo them here." : "Changes stay in Peebify, and the file keeps its own tags."))
                 }
                 .listRowBackground(Color.white.opacity(0.08))
@@ -123,7 +123,7 @@ struct EditView: View {
         disc = "\(match.disc)"
         isBusy = true
         defer { isBusy = false }
-        if let found = await MusicBrainz.cover(match.release), UIImage(data: found) != nil { cover = found }
+        if let found = await MusicBrainz.cover(match), UIImage(data: found) != nil { cover = found }
     }
 
     private func save() {
@@ -210,7 +210,7 @@ struct AlbumEditView: View {
                             MatchRow(title: match.album, details: [match.albumArtist, match.year], isChosen: match.id == chosen)
                         }
                     }
-                } footer: { Text("Sends the details of the first song to MusicBrainz. It's often busy, so this can take up to a minute.") }
+                } footer: { Text("Sends the details of the first song to MusicBrainz. It's often busy, so this can take up to a minute. The cover is from the Cover Art Archive, or from TheAudioDB if it has none.") }
                 .listRowBackground(Color.white.opacity(0.08))
             }
             .scrollContentBackground(.hidden)
@@ -266,6 +266,6 @@ struct AlbumEditView: View {
         (title, artist) = (match.album, match.albumArtist)
         isBusy = true
         defer { isBusy = false }
-        if let found = await MusicBrainz.cover(match.release), UIImage(data: found) != nil { cover = found }
+        if let found = await MusicBrainz.cover(match), UIImage(data: found) != nil { cover = found }
     }
 }

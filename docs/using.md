@@ -40,7 +40,7 @@ Tap the cover to see lyrics. They come from the file's tags, then your server, t
 
 ## Song details
 
-You can correct an imported song's title, artist, album or cover, by hand, from your photos or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title, artist, album, track number and length there. FLAC files tagged with Picard are looked up by the MusicBrainz ids in them. You can correct a whole album at once too. In FLAC files the corrections are written to the tags. The sound stays the same, and you can go back to the original details. For other formats they stay in Peebify, and the file isn't changed.
+You can correct an imported song's title, artist, album or cover, by hand, from your photos or from [MusicBrainz](https://musicbrainz.org). Looking one up sends its title, artist, album, track number and length there. The cover is the one of that release in the [Cover Art Archive](https://coverartarchive.org), or else of another edition of the same album, or else from [TheAudioDB](https://www.theaudiodb.com). They get the album's id. FLAC files tagged with Picard are looked up by the MusicBrainz ids in them. You can correct a whole album at once too. In FLAC files the corrections are written to the tags. The sound stays the same, and you can go back to the original details. For other formats they stay in Peebify, and the file isn't changed.
 
 Song info, in the menu when you hold a song, has this, the file's format and size, a quality check, and buttons to share or delete the file. Checking a song that's only on the server downloads it, then deletes the copy.
 

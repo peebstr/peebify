@@ -658,6 +658,32 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(halfPadded, .fine, "the right channel really has 24 bits")
     }
 
+    func testFindsACoverByIdOnly() async throws {
+        var asked: [String] = []
+        func cover(group: String? = "g", release: Data? = nil, edition: Data? = nil, audioDB: Data? = nil, fails: Bool = false) async -> Data? {
+            asked = []
+            let match = MusicBrainz.Match(title: "", artist: "", album: "", albumArtist: "", release: "r", year: "", disc: 1, number: 1, duration: 0, group: group)
+            return await MusicBrainz.cover(match) { shelf, id in
+                asked.append("\(shelf.rawValue) \(id)")
+                if fails { throw URLError(.timedOut) }
+                return shelf == .release ? release : edition
+            } audioDB: { asked.append("audiodb \($0)"); return audioDB }
+        }
+        var found = await cover(release: Data([1]), edition: Data([2]), audioDB: Data([3]))
+        XCTAssertEqual(found, Data([1]))
+        XCTAssertEqual(asked, ["release r"])
+        found = await cover(edition: Data([2]), audioDB: Data([3]))
+        XCTAssertEqual(found, Data([2]))
+        found = await cover(audioDB: Data([3]))
+        XCTAssertEqual(found, Data([3]))
+        XCTAssertEqual(asked, ["release r", "release-group g", "audiodb g"])
+        found = await cover(group: nil, audioDB: Data([3]))
+        XCTAssertNil(found)
+        found = await cover(audioDB: Data([3]), fails: true)
+        XCTAssertNil(found, "a failure doesn't mean there is no cover")
+        XCTAssertEqual(asked, ["release r"])
+    }
+
     func testSaysWhoItIsOnline() throws {
         let agent = try XCTUnwrap(Online.request(URL(string: "https://example.com")!, timeout: 1).value(forHTTPHeaderField: "User-Agent"))
         XCTAssertNotNil(agent.wholeMatch(of: /Peebify\/\d+\.\d+\.\d+ \(https:\/\/github\.com\/peebstr\/peebify\)/), agent)
@@ -678,7 +704,7 @@ final class PeebifyTests: XCTestCase {
           {"title": "Song", "length": 300000, "artist-credit": [{"name": "A"}], "releases": [{"id": "live", "title": "Live", "status": "Official"}]},
           {"title": "Song", "length": 200500, "artist-credit": [{"name": "A", "joinphrase": " feat. "}, {"name": "B"}], "releases": [
             {"id": "hits", "title": "Hits", "status": "Official", "date": "2001", "release-group": {"primary-type": "Album", "secondary-types": ["Compilation"]}},
-            {"id": "album", "title": "Album", "status": "Official", "date": "2005-01-02", "release-group": {"primary-type": "Album"},
+            {"id": "album", "title": "Album", "status": "Official", "date": "2005-01-02", "release-group": {"id": "group", "primary-type": "Album"},
              "media": [{"position": 2, "track": [{"number": "7"}]}]},
             {"id": "again", "title": "Album", "status": "Official", "date": "2009", "release-group": {"primary-type": "Album"},
              "media": [{"position": 2, "track": [{"number": "7"}]}]}]}]}
@@ -686,6 +712,7 @@ final class PeebifyTests: XCTestCase {
         let matches = try MusicBrainz.matches(Data(json.utf8), for: .init(title: "Song", artist: "A", album: "Imported", disc: 1, number: 0, duration: 200))
         XCTAssertEqual(matches.map(\.release), ["album", "hits", "live"])
         XCTAssertEqual(matches[0].artist, "A feat. B")
+        XCTAssertEqual(matches[0].group, "group")
         XCTAssertEqual([matches[0].disc, matches[0].number], [2, 7])
         let onHits = try MusicBrainz.matches(Data(json.utf8), for: .init(title: "Song", artist: "A", album: "Hits", disc: 1, number: 0, duration: 200))
         XCTAssertEqual(onHits.first?.release, "hits", "the album it came from wins")

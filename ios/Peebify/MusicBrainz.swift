@@ -6,6 +6,7 @@ enum MusicBrainz {
         let title, artist, album, albumArtist, release, year: String
         let disc, number: Int
         let duration: Double
+        var group: String?
     }
 
     struct Busy: LocalizedError { var errorDescription: String? { "MusicBrainz is busy. Try again in a moment." } }
@@ -18,8 +19,8 @@ enum MusicBrainz {
             enum CodingKeys: String, CodingKey { case position, track, count = "track-count", offset = "track-offset" }
         }
         struct Group: Decodable {
-            let kind: String?, extras: [String]?
-            enum CodingKeys: String, CodingKey { case kind = "primary-type", extras = "secondary-types" }
+            let id, kind: String?, extras: [String]?
+            enum CodingKeys: String, CodingKey { case id, kind = "primary-type", extras = "secondary-types" }
         }
         struct Release: Decodable {
             let id, title: String
@@ -45,8 +46,8 @@ enum MusicBrainz {
             enum CodingKeys: String, CodingKey { case title, position, length, recording, credit = "artist-credit" }
         }
         let id, title: String
-        let date: String?, credit: [Reply.Credit]?, media: [Medium]
-        enum CodingKeys: String, CodingKey { case id, title, date, media, credit = "artist-credit" }
+        let date: String?, credit: [Reply.Credit]?, group: Reply.Group?, media: [Medium]
+        enum CodingKeys: String, CodingKey { case id, title, date, media, credit = "artist-credit", group = "release-group" }
     }
 
     struct Song {
@@ -69,7 +70,7 @@ enum MusicBrainz {
 
     static func exact(_ song: Song) async throws -> Match? {
         guard let release = song.release,
-              let data = try await get("release/\(release)", [.init(name: "inc", value: "recordings+artist-credits")]) else { return nil }
+              let data = try await get("release/\(release)", [.init(name: "inc", value: "recordings+artist-credits+release-groups")]) else { return nil }
         return try match(inRelease: data, for: song)
     }
 
@@ -83,7 +84,7 @@ enum MusicBrainz {
         return Match(
             title: place.track.title, artist: name(place.track.credit), album: release.title, albumArtist: name(release.credit),
             release: release.id, year: String((release.date ?? "").prefix(4)), disc: place.disc, number: place.track.position ?? 0,
-            duration: (place.track.length ?? 0) / 1000
+            duration: (place.track.length ?? 0) / 1000, group: release.group?.id
         )
     }
 
@@ -136,7 +137,7 @@ enum MusicBrainz {
                     albumArtist: release.credit.map(name) ?? name(recording.credit), release: release.id, year: String((release.date ?? "").prefix(4)),
                     disc: medium?.position ?? 1,
                     // Vinyl has numbers like "A1".
-                    number: medium?.track?.first?.number.flatMap { Int($0) } ?? medium?.offset.map { $0 + 1 } ?? 0, duration: length
+                    number: medium?.track?.first?.number.flatMap { Int($0) } ?? medium?.offset.map { $0 + 1 } ?? 0, duration: length, group: release.group?.id
                 )
                 let isAlbum = release.status == "Official" && release.group?.kind == "Album" && (release.group?.extras ?? []).isEmpty
                 let sameTitle = similarity(song.title, match.title)
@@ -170,10 +171,37 @@ enum MusicBrainz {
         return left.isEmpty || right.isEmpty ? 0 : 2 * Double(left.intersection(right).count) / Double(left.count + right.count)
     }
 
-    static func cover(_ release: String) async -> Data? {
-        guard let url = URL(string: "https://coverartarchive.org/release/\(release)/front-500"),
-              let (data, response) = try? await URLSession.shared.data(for: Online.request(url, timeout: 20)),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return data
+    enum Shelf: String { case release, group = "release-group" }
+
+    /// By id only, because a wrong cover is worse than none.
+    static func cover(_ match: Match) async -> Data? {
+        await cover(match, archive: archived) { group in
+            struct Reply: Decodable {
+                struct Album: Decodable { let strMusicBrainzID, strAlbumThumb: String? }
+                let album: [Album]?
+            }
+            let albums = try await AudioDB.get(Reply.self, "album-mb", ("i", group)).album
+            guard let link = albums?.first(where: { $0.strMusicBrainzID == group })?.strAlbumThumb, let url = URL(string: link) else { return nil }
+            return try await Online.data(URLRequest(url: url, timeoutInterval: 20))
+        }
+    }
+
+    static func cover(_ match: Match, archive: (Shelf, String) async throws -> Data?, audioDB: (String) async throws -> Data?) async -> Data? {
+        do {
+            if let own = try await archive(.release, match.release) { return own }
+            guard let group = match.group else { return nil }
+            if let other = try await archive(.group, group) { return other }
+            return try await audioDB(group)
+        } catch { return nil }
+    }
+
+    private static func archived(_ shelf: Shelf, _ id: String) async throws -> Data? {
+        let request = Online.request(URL(string: "https://coverartarchive.org/\(shelf.rawValue)/\(id)/front-500")!, timeout: 20)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        switch (response as? HTTPURLResponse)?.statusCode {
+        case 200: return data
+        case 404: return nil
+        default: throw URLError(.badServerResponse)
+        }
     }
 }

@@ -49,38 +49,115 @@ struct SlidingText: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var width = 0.0
     @State private var room = 0.0
+    @State private var offset = 0.0
+    @State private var isSliding = false
     let text: String
 
+    private var extra: Double { reduceMotion ? 0 : max(0, width - room) }
+
     var body: some View {
-        let extra = max(0, width - room)
         Text(text).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: Double.self) { $0.size.width } action: { room = $0 }
             .background {
                 Text(text).fixedSize().hidden().onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
             }
-            .opacity(extra > 0 && !reduceMotion ? 0 : 1)
+            .opacity(isSliding ? 0 : 1)
             .overlay(alignment: .leading) {
-                if extra > 0, !reduceMotion {
-                    Text(text).fixedSize()
-                        .phaseAnimator([false, true]) { $0.offset(x: $1 ? -extra : 0) } animation: { _ in .linear(duration: extra / 30 + 0.5).delay(2) }
-                        .id(text)
-                        .accessibilityHidden(true)
-                }
+                if isSliding { Text(text).fixedSize().offset(x: offset).accessibilityHidden(true) }
             }
             .clipped()
+            // Once per song, because every frame of it costs power.
+            .task(id: "\(extra) \(text)") {
+                (isSliding, offset) = (false, 0)
+                guard extra > 0 else { return }
+                let seconds = extra / 30 + 0.5
+                do {
+                    try await Task.sleep(for: .seconds(2))
+                    isSliding = true
+                    // It has to be there before it can move.
+                    try await Task.sleep(for: .milliseconds(50))
+                    withAnimation(.linear(duration: seconds)) { offset = -extra }
+                    try await Task.sleep(for: .seconds(seconds + 2))
+                    withAnimation { isSliding = false }
+                } catch {}
+            }
     }
 }
 
-/// Moves while the song plays. Apart from the rows, so they aren't redrawn with it.
+extension EnvironmentValues {
+    @Entry var isCovered = false
+}
+
 struct PlayingIcon: View {
+    @Environment(\.isCovered) private var isCovered
     @Environment(Player.self) private var player
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .footnote) private var size = 15.0
 
     var body: some View {
-        Image(systemName: "waveform").font(.mono(.footnote, .bold)).foregroundStyle(Style.accent)
-            .symbolEffect(.variableColor.iterative.dimInactiveLayers, options: .repeating, isActive: player.isPlaying && !reduceMotion)
+        Waveform(isMoving: player.isPlaying && !reduceMotion && !isCovered).frame(width: size, height: size)
+            .accessibilityElement()
             .accessibilityLabel(player.isPlaying ? "Playing" : "Paused")
+    }
+}
+
+/// Core Animation moves it outside the app. SwiftUI would redraw it here on every frame.
+private struct Waveform: UIViewRepresentable {
+    let isMoving: Bool
+
+    func makeUIView(context: Context) -> Bars { Bars() }
+    func updateUIView(_ bars: Bars, context: Context) { bars.isMoving = isMoving }
+
+    final class Bars: UIView {
+        private static let shape: [(height: Double, low: Double, beats: Double)] = [(0.55, 0.45, 3), (1, 0.3, 2), (0.7, 0.4, 4), (0.4, 0.5, 3)]
+        private static let steps = 20
+        private let bars = shape.map { _ in CALayer() }
+        var isMoving = false { didSet { if isMoving != oldValue { move() } } }
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            for bar in bars {
+                bar.backgroundColor = UIColor(Style.accent).cgColor
+                layer.addSublayer(bar)
+            }
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let width = bounds.width / Double(bars.count * 2 - 1)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (index, bar) in bars.enumerated() {
+                bar.bounds = CGRect(x: 0, y: 0, width: width, height: bounds.height * Self.shape[index].height)
+                bar.position = CGPoint(x: width * (Double(index * 2) + 0.5), y: bounds.midY)
+                bar.cornerRadius = width / 2
+            }
+            CATransaction.commit()
+        }
+
+        // iOS drops animations when a view leaves the screen.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            move()
+        }
+
+        private func move() {
+            for (bar, shape) in zip(bars, Self.shape) {
+                bar.removeAllAnimations()
+                guard isMoving, window != nil else { continue }
+                let beat = CAKeyframeAnimation(keyPath: "transform.scale.y")
+                // iOS redraws the glass and blur around it every time a bar moves, so they move in steps, all at once.
+                beat.values = (0..<Self.steps).map { step in shape.low + (1 - shape.low) * (0.5 + 0.5 * cos(2 * .pi * shape.beats * Double(step) / Double(Self.steps) + shape.height * 9)) }
+                (beat.calculationMode, beat.duration, beat.repeatCount) = (.discrete, 2.4, .infinity)
+                // Or it would stop for good when the app goes to the background.
+                beat.isRemovedOnCompletion = false
+                bar.add(beat, forKey: "beat")
+            }
+        }
     }
 }
 

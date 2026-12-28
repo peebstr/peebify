@@ -62,6 +62,7 @@ struct RootView: View {
             Tab("Soulseek", systemImage: "point.3.connected.trianglepath.dotted", value: .soulseek) { SoulseekView() }
             Tab("Search", systemImage: "magnifyingglass", value: .search, role: .search) { SearchView() }
         }
+        .environment(\.isCovered, showsPlayer)
         .tabBarMinimizeBehavior(keepsTabs ? .never : .onScrollDown)
         // Shrunk by the last page, the tabs would stay that way on a page too short to scroll.
         .task(id: [router.home.count, router.library.count, router.search.count]) {

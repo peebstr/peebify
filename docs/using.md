@@ -2,7 +2,7 @@
 
 ## Playing
 
-If the connection drops, Peebify picks the song up from the same spot when the server answers again. It also remembers the queue and your place in it. iOS can't jump accurately in a FLAC file it streams, so on Wi-Fi Peebify downloads the whole song while it plays, and the next one after that. A jump waits for the rest of the file to arrive, and the file is deleted when it's no longer needed. On mobile data a song is only downloaded when you jump, unless you turn on "Load whole songs on mobile data" in Settings. Shuffle, repeat, AirPlay and the lock screen controls all work.
+If the connection drops, Peebify picks the song up from the same spot when the server answers again. It keeps trying for 30 minutes, unless you pause, unplug your headphones or get a call. iOS stops apps that are silent in the background, so with the phone locked it goes on when you open Peebify. It also remembers the queue and your place in it. iOS can't jump accurately in a FLAC file it streams, so on Wi-Fi Peebify downloads the whole song while it plays, and the next one after that. A jump waits for the rest of the file to arrive, and the file is deleted when it's no longer needed. On mobile data a song is only downloaded when you jump, unless you turn on "Load whole songs on mobile data" in Settings. Shuffle, repeat, AirPlay and the lock screen controls all work.
 
 In the player, swipe the cover to change songs, and tap the artist or album name to open it.
 

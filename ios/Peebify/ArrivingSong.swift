@@ -33,6 +33,8 @@ final class ArrivingSong: NSObject, @unchecked Sendable {
     var isDone: Bool { state.withLock { if case .done = $0 { true } else { false } } }
     var isArriving: Bool { state.withLock { if case .arriving = $0 { true } else { false } } }
 
+    var hasGivenUp: Bool { state.withLock { if case .failed = $0 { true } else { false } } }
+
     func startOrResume() {
         queue.async { [self] in
             guard task == nil, !isCancelled, !isDone else { return }

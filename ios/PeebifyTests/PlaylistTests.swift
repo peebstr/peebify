@@ -178,6 +178,53 @@ final class PlaylistTests: XCTestCase {
         XCTAssertTrue(player.isPlaying && !player.isReconnecting, "It didn't go on")
     }
 
+    private func playUntilTheServerIsGone() async throws -> (library: Library, player: Player) {
+        let (library, player, song) = try await slowPlayer()
+        player.retries = [1]
+        try await setSpeed("30000")
+        player.play([song], bySiri: true)
+        try await seconds(40) { player.time > 1 }
+        try await setSpeed("off")
+        try await seconds(60) { player.failure != nil }
+        XCTAssertEqual(player.failure, "Can't reach your server. Check your VPN if you use one.")
+        XCTAssertTrue(player.isOn)
+        return (library, player)
+    }
+
+    func testGoesOnWhenTheServerIsBack() async throws {
+        let (library, player) = try await playUntilTheServerIsGone()
+        defer { player.pause(); library.signOut() }
+        let place = player.time
+        try await setSpeed("0")
+        try await seconds(25) { player.isPlaying && !player.isReconnecting && player.time > place + 0.5 }
+        XCTAssertNil(player.failure)
+        XCTAssertGreaterThan(player.time, place)
+        XCTAssertLessThan(player.time, place + 20)
+    }
+
+    func testStaysQuietIfStoppedWhileTheServerIsGone() async throws {
+        let headphonesLeft = [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue]
+        let callCame = [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue]
+        let stops: [(Player) -> Void] = [
+            { $0.pause() },
+            { _ in NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: headphonesLeft) },
+            { _ in NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: callCame) },
+        ]
+        for stop in stops {
+            let (library, player) = try await playUntilTheServerIsGone()
+            defer { player.pause(); library.signOut() }
+            stop(player)
+            try await seconds(1)
+            XCTAssertFalse(player.isOn)
+            XCTAssertNil(player.failure)
+            try await setSpeed("0")
+            await library.checkServer()
+            XCTAssertTrue(library.isOnline)
+            try await seconds(3)
+            XCTAssertFalse(player.isOn, "It started although it was stopped")
+        }
+    }
+
     func testAnArrivingSongGoesOnAfterADrop() async throws {
         try await connect()
         let track = try await flac(192_000)

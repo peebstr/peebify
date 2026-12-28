@@ -57,6 +57,7 @@ final class Player {
     @ObservationIgnored private weak var lastItem: AVPlayerItem?
     @ObservationIgnored private var recovery: Task<Void, Never>?
     @ObservationIgnored private var recoveries = 0
+    @ObservationIgnored var retries = [1, 2, 4, 8, 12, 20]
     @ObservationIgnored private var fetching: Task<Void, Never>?
     static let savesOnMobileDataKey = "savesStreamsOnMobileData"
     @ObservationIgnored private var arriving: [String: ArrivingSong] = [:]
@@ -77,7 +78,13 @@ final class Player {
         center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.interrupted($0) }.store(in: &observers)
         center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.readOutput() }.store(in: &observers)
+            .sink { [weak self] note in
+                guard let self else { return }
+                readOutput()
+                // iOS only pauses what already plays, and this would start on the speaker.
+                let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue, isReconnecting || isFetching { pause() }
+            }.store(in: &observers)
         // A DAC changes its rate a moment after it's asked to.
         AVAudioSession.sharedInstance().publisher(for: \.sampleRate).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.readOutput() }.store(in: &observers)
@@ -115,7 +122,10 @@ final class Player {
     }
 
     func pause() {
-        if isReconnecting || isFetching { waitForPlay(at: target ?? heard.last) }
+        if isReconnecting || isFetching {
+            waitForPlay(at: target ?? heard.last)
+            failure = nil
+        }
         av.pause()
         publishState()
         if let song = current.flatMap({ arriving[$0.id] }), song.isArriving {
@@ -493,6 +503,8 @@ final class Player {
         }
     }
 
+    private var bufferedEnd: Double { av.currentItem?.loadedTimeRanges.map { $0.timeRangeValue.end.seconds }.max() ?? 0 }
+
     private func stopRecovering() {
         recovery?.cancel()
         recovery = nil
@@ -503,8 +515,6 @@ final class Player {
     }
 
     private func recover() {
-    private var bufferedEnd: Double { av.currentItem?.loadedTimeRanges.map { $0.timeRangeValue.end.seconds }.max() ?? 0 }
-
         let position = index
         recoveries += 1
         isReconnecting = true
@@ -512,15 +522,26 @@ final class Player {
         recovery = Task {
             let extra = ExtraTime()
             defer { extra.end() }
-            for pause in [1, 2, 4, 8, 12, 20] {
+            let hasTried = arriving[queue[position].id]?.hasGivenUp == true
+            for pause in hasTried ? [1] : retries {
                 try? await Task.sleep(for: .seconds(pause))
                 guard !Task.isCancelled else { return }
                 await library.checkServer()
                 guard !Task.isCancelled else { return }
                 if library.isOnline { return load(position, at: target ?? heard.last) }
             }
+            failure = "Can't reach your server. Check your VPN if you use one."
+            // Longer, and music could start when nobody expects it.
+            let end = ContinuousClock.now + .seconds(30 * 60)
+            var waited = 0
+            while ContinuousClock.now < end {
+                try? await Task.sleep(for: .seconds(1))
+                waited += 1
+                if waited % 15 == 0, !Task.isCancelled { await library.checkServer() }
+                guard !Task.isCancelled else { return }
+                if library.isOnline { return load(position, at: target ?? heard.last) }
+            }
             isReconnecting = false
-            failure = "The connection was lost. Press play to try again."
         }
     }
 
@@ -548,7 +569,9 @@ final class Player {
     }
 
     private func interrupted(_ note: Notification) {
-        guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.ended.rawValue,
+        let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        if type == AVAudioSession.InterruptionType.began.rawValue, isReconnecting || isFetching { pause() }
+        guard type == AVAudioSession.InterruptionType.ended.rawValue,
               let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt,
               AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) else { return }
         resume()

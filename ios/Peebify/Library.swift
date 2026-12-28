@@ -452,6 +452,29 @@ final class Library {
         downloads.remove([track])
     }
 
+    func export() async throws -> URL {
+        let better = copies.compactMap { id, copy in byID[id].flatMap { copy.isBetter(than: $0) ? copy.importedPath : nil } }
+        let paths = Set((tracks + duplicates.map(\.copy)).compactMap(\.importedPath) + better).filter { known[$0] != nil }
+        func song(_ track: Track) -> Export.Song { Export.Song(track, file: importedPath(track).flatMap { paths.contains($0) ? $0 : nil }) }
+
+        var export = Export()
+        export.playlists = playlists.all.map { list in Export.List(name: list.name, comment: list.comment, songs: entries(list).map { song($0.track) }) }
+        export.history = history.map { .init(song: song($0.track), start: $0.start) }
+        // The server has the others.
+        export.playCounts = plays.songs.compactMap { id, plays in
+            Track.isImported(id) ? byID[id].map { .init(song: song($0), plays: plays.count, last: plays.last) } : nil
+        }
+        export.favorites = favoriteTracks.filter { Track.isImported($0.id) }.map(song)
+        export.corrections = edits.sorted { $0.key < $1.key }.map { path, edit in
+            .init(file: path, title: edit.title, artist: edit.artist, album: edit.album, albumArtist: edit.albumArtist, disc: edit.disc, number: edit.number, cover: edit.coverID)
+        }
+        let chosen = playlists.all.compactMap { if case .chosen(let id) = $0.coverChange { id } else { nil } }
+        return try await export.write(
+            songs: paths.sorted(), covers: Array(Set(edits.values.compactMap(\.coverID) + chosen)).sorted(),
+            named: "Peebify \(Date.now.formatted(.iso8601.year().month().day()))"
+        )
+    }
+
     func owned(_ find: Find) -> Track? {
         if titles == nil { titles = Dictionary(grouping: tracks) { Find.plain($0.title) } }
         let place = Find.plain(find.path)

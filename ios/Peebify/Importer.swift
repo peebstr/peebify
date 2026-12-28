@@ -55,7 +55,7 @@ enum Importer {
     static func scan(_ root: URL = Storage.imports, known: [String: Known] = [:]) async -> [String: Known] {
         var found: [String: Known] = [:]
         let base = root.resolvingSymlinksInPath().path(percentEncoded: false)
-        for file in audioFiles(under: root) {
+        for file in audioFiles(under: root, skippingExports: true) {
             let path = String(file.resolvingSymlinksInPath().path(percentEncoded: false).trimmingPrefix(base))
             let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             let (size, modified) = (values?.fileSize ?? 0, values?.contentModificationDate ?? .distantPast)
@@ -72,11 +72,17 @@ enum Importer {
         track.coverID.map { FileManager.default.fileExists(atPath: Storage.artworkFile($0).path(percentEncoded: false)) } ?? true
     }
 
-    private static func audioFiles(under url: URL) -> [URL] {
+    private static func audioFiles(under url: URL, skippingExports: Bool = false) -> [URL] {
         guard url.hasDirectoryPath else { return extensions.contains(url.pathExtension.lowercased()) ? [url] : [] }
         let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-        return (files?.allObjects as? [URL] ?? []).filter { extensions.contains($0.pathExtension.lowercased()) }
-            .sorted { $0.path < $1.path }
+        var found: [URL] = []
+        while let file = files?.nextObject() as? URL {
+            // iOS suggests this folder for an export, and its songs would all be listed twice.
+            if skippingExports, file.hasDirectoryPath, FileManager.default.fileExists(atPath: file.appending(path: Export.file).path(percentEncoded: false)) {
+                files?.skipDescendants()
+            } else if extensions.contains(file.pathExtension.lowercased()) { found.append(file) }
+        }
+        return found.sorted { $0.path < $1.path }
     }
 
     private static func read(_ file: URL, path: String) async -> Track {

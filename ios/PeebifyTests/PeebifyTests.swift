@@ -784,6 +784,59 @@ final class PeebifyTests: XCTestCase {
         XCTAssertNotNil(reopened.notice)
     }
 
+    @MainActor func testExportsWhatIsOnlyOnThePhone() async throws {
+        let name = "Test-\(UUID().uuidString)"
+        let folder = Storage.imports.appending(path: name)
+        let saved = [Storage.library, Storage.playlists, Storage.history].map { ($0, try? Data(contentsOf: $0)) }
+        defer {
+            for (file, data) in saved { try? data?.write(to: file) ?? FileManager.default.removeItem(at: file) }
+            try? FileManager.default.removeItem(at: folder)
+            Server.forget()
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func song(_ title: String, bits: Int = 16) -> Data { flac(rate: 44100, bits: bits, samples: 44100, tags: ["TITLE=\(title) \(name)", "ARTIST=A", "ALBUM=B", "TRACKNUMBER=1"]) }
+        try song("Only here").write(to: folder.appending(path: "only.flac"))
+        try song("On both").write(to: folder.appending(path: "both.flac"))
+        try song("Better here", bits: 24).write(to: folder.appending(path: "better.flac"))
+        var remote = [track("s1", title: "On both \(name)"), track("s2", title: "Better here \(name)"), track("s3", title: "Server \(name)")]
+        for index in remote.indices { (remote[index].bitDepth, remote[index].sampleRate) = (16, 44100) }
+        try JSONEncoder().encode(remote).write(to: Storage.library)
+        try JSONEncoder().encode([Played(track: remote[2], start: Date(timeIntervalSince1970: 0))]).write(to: Storage.history)
+        try Server(url: URL(string: "https://secret-host.example")!, user: "secret-user", password: "secret-word").save()
+
+        let library = Library()
+        await library.rescan()
+        let only = "import:\(name)/only.flac"
+        library.playlists.create("Mix/1", library.tracks.filter { [only, "s3"].contains($0.id) })
+        let exported = try await library.export()
+        defer { try? FileManager.default.removeItem(at: exported.deletingLastPathComponent()) }
+        let files = Set(FileManager.default.enumerator(atPath: exported.path)!.allObjects.compactMap { $0 as? String })
+        XCTAssertTrue(files.isSuperset(of: ["Songs/\(name)/only.flac", "Songs/\(name)/better.flac", "Peebify.json"]))
+        XCTAssertFalse(files.contains("Songs/\(name)/both.flac"), "the server has it")
+        XCTAssertEqual(try Data(contentsOf: exported.appending(path: "Songs/\(name)/only.flac")), song("Only here"))
+
+        let inside = folder.appending(path: "Peebify export"), count = library.tracks.count
+        try FileManager.default.copyItem(at: exported, to: inside)
+        await library.rescan()
+        XCTAssertEqual(library.tracks.count, count, "an export saved in the app's own folder is listed again")
+        XCTAssertTrue(library.duplicates.allSatisfy { $0.copy.importedPath?.contains("Peebify export") != true })
+        let again = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: again) }
+        XCTAssertGreaterThanOrEqual(try Importer.copy([exported], to: again), 2, "its songs can be imported again")
+
+        let list = try XCTUnwrap(files.first { $0.hasSuffix("Mix_1.m3u8") })
+        let text = try String(contentsOf: exported.appending(path: list), encoding: .utf8)
+        XCTAssertTrue(text.contains("#EXTINF:1,A - Only here \(name)\n../Songs/\(name)/only.flac\n"), text)
+        XCTAssertTrue(text.contains("# On your server: A - Server \(name)\n"), text)
+
+        let json = try String(contentsOf: exported.appending(path: "Peebify.json"), encoding: .utf8)
+        XCTAssertTrue(json.contains("1970-01-01T00:00:00Z"))
+        for file in files where !file.hasSuffix(".flac") {
+            let text = (try? String(contentsOf: exported.appending(path: file), encoding: .utf8)) ?? ""
+            for secret in ["secret-host", "secret-user", "secret-word"] { XCTAssertFalse(text.contains(secret), "\(file) has \(secret)") }
+        }
+    }
+
     @MainActor func testTheBetterCopyPlays() async throws {
         let name = "Test-\(UUID().uuidString)"
         let imported = Storage.imports.appending(path: name + ".flac"), downloaded = Storage.downloads.appending(path: name + ".flac")

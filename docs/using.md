@@ -32,6 +32,8 @@ You can download songs, albums, playlists, or everything by an artist, or import
 
 Storage, in Settings, lists the songs on the phone by size. If you have the same song twice, the library shows the better copy and Storage marks the other. If you imported a song and also downloaded it from your server, the better one plays.
 
+You can also export from there. You get a folder with the songs that are only on the phone, playlists as `.m3u8`, and `Peebify.json` with your playlists, history, play counts, favorites and corrections. Passwords, the server's address and Soulseek messages are left out. Peebify can import the songs again, but not the rest.
+
 ## Lyrics
 
 Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings. If the lyrics are wrong or not synced, the player's menu can look them up again.

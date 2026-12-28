@@ -186,9 +186,17 @@ final class PeebifyTests: XCTestCase {
 
     func testArtistSourcesFillEachOthersGaps() throws {
         let server = ArtistInfo.Source(name: "your server")
-        var info = ArtistInfo(text: "From the server", textSource: server)
+        let own = "From the server. " + String(repeating: "More. ", count: 20)
+        var info = ArtistInfo(text: own, textSource: server)
         info.fill(from: ArtistInfo(text: "Other", photo: Data([1]), textSource: .audioDB, photoSource: .audioDB))
-        XCTAssertEqual(info, ArtistInfo(text: "From the server", photo: Data([1]), textSource: server, photoSource: .audioDB))
+        XCTAssertEqual(info, ArtistInfo(text: own, photo: Data([1]), textSource: server, photoSource: .audioDB))
+        var note = ArtistInfo(text: "E2E English biography provider 1796660138509", textSource: server)
+        note.fill(from: ArtistInfo(text: "Short", textSource: .audioDB))
+        XCTAssertEqual(note.textSource, server, "nothing better")
+        note.fill(from: ArtistInfo(text: String(repeating: "Real. ", count: 20), textSource: .audioDB))
+        XCTAssertEqual(note.textSource, .audioDB)
+        note.fill(from: ArtistInfo(text: String(repeating: "Longer. ", count: 50), textSource: server))
+        XCTAssertEqual(note.textSource, .audioDB, "the first real one stays")
         XCTAssertEqual(ArtistInfo.plain(#"Tom &amp; <b>Ann</b> &quot;live&quot;. <a target="_blank" href="https://www.last.fm/x">Read more on Last.fm</a>."#), "Tom & Ann \"live\".")
     }
 
@@ -217,11 +225,15 @@ final class PeebifyTests: XCTestCase {
         let old = Fanart.key
         defer { if let old { try? Keychain.save(old, "fanart") } else { Keychain.forget("fanart") } }
         Keychain.forget("fanart")
-        var info = ArtistInfo(text: "Text", photo: Data([1]), photoSource: .audioDB, version: 2)
+        var info = ArtistInfo(text: "Text", photo: Data([1]), photoSource: .audioDB, fetched: .now)
         XCTAssertFalse(info.isOutdated)
         try Keychain.save("key", "fanart")
         XCTAssertTrue(info.isOutdated)
         info.askedFanart = true
+        XCTAssertFalse(info.isOutdated)
+        info.fetched = .now - 31 * 86400
+        XCTAssertTrue(info.isOutdated)
+        info.fetched = .now - 29 * 86400
         XCTAssertFalse(info.isOutdated)
         (info.askedFanart, info.photoSource) = (nil, .init(name: "your server"))
         XCTAssertFalse(info.isOutdated, "the server's photo comes first")

@@ -28,6 +28,8 @@ An artist's page lists their albums by year and the songs they appear on. If a p
 2. If you added a [fanart.tv](https://fanart.tv) key in Settings, a missing photo comes from there. fanart.tv gets the key and the artist's MusicBrainz id.
 3. Whatever is still missing comes from [TheAudioDB](https://www.theaudiodb.com). It gets the MusicBrainz id, or the name if there's no id. By name it can mix up two artists.
 
+If your server only has a line or so of text, a longer biography from TheAudioDB is used. Saved artists are looked up again after 30 days.
+
 You can turn fanart.tv and TheAudioDB off in Settings.
 
 ## Favorites and playlists

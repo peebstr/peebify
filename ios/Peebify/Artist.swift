@@ -9,20 +9,20 @@ struct ArtistInfo: Codable, Equatable {
     }
 
     static let onlineKey = "onlineArtists"
-    /// Raise it when there's a better place to look, so saved artists are fetched again.
-    private static let current = 2
+    /// Deezer once had a tester's note as a biography. A real one is longer than this.
+    private static let short = 80
 
     var text = ""
     var photo: Data?
     var textSource: Source?
     var photoSource: Source?
-    var version: Int?
+    var fetched: Date?
     var askedFanart: Bool?
 
-    var isOutdated: Bool { version != Self.current || askedFanart != true && photoSource?.name != "your server" && Self.fanartKey != nil }
+    var isOutdated: Bool { fetched.map { Date.now.timeIntervalSince($0) > 30 * 86400 } ?? true || askedFanart != true && photoSource?.name != "your server" && Self.fanartKey != nil }
     private static var isOnline: Bool { UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true }
     private static var fanartKey: String? { isOnline ? Fanart.key : nil }
-    private var isComplete: Bool { !text.isEmpty && photo != nil }
+    private var isComplete: Bool { text.count >= Self.short && photo != nil }
 
     struct Reply: Decodable {
         struct Artist: Decodable { let idArtist, strMusicBrainzID, strBiography, strBiographyEN, strArtistThumb: String?, strArtist: String }
@@ -38,18 +38,18 @@ struct ArtistInfo: Codable, Equatable {
     static func saved(_ name: String) -> ArtistInfo? {
         guard var info = (try? Data(contentsOf: file(name))).flatMap({ try? JSONDecoder().decode(ArtistInfo.self, from: $0) }) else { return nil }
         // Before there were other sources, everything came from there.
-        if info.version == nil { (info.textSource, info.photoSource) = (.audioDB, .audioDB) }
+        if info.textSource == nil, info.photoSource == nil { (info.textSource, info.photoSource) = (.audioDB, .audioDB) }
         return info
     }
 
     mutating func fill(from other: ArtistInfo) {
-        if text.isEmpty { (text, textSource) = (other.text, other.textSource) }
+        if text.count < Self.short, other.text.count > text.count { (text, textSource) = (other.text, other.textSource) }
         if photo == nil { (photo, photoSource) = (other.photo, other.photoSource) }
     }
 
     @MainActor static func fetch(_ name: String, from server: Server?, musicBrainzID: String?) async -> ArtistInfo? {
         guard !["Unknown Artist", "Various Artists"].contains(name), !unknown.contains(name) else { return nil }
-        var (info, id, hasFailed) = (ArtistInfo(version: current), musicBrainzID, false)
+        var (info, id, hasFailed) = (ArtistInfo(fetched: .now), musicBrainzID, false)
         if let server {
             do {
                 if let found = try await server.artist(name) {
@@ -76,7 +76,7 @@ struct ArtistInfo: Codable, Equatable {
             return nil
         }
         // What is missing may be there the next time.
-        if hasFailed, !info.isComplete { info.version = old?.version ?? 0 }
+        if hasFailed, !info.isComplete { info.fetched = old?.fetched }
         try? JSONEncoder().encode(info).write(to: file(name), options: .atomic)
         return info
     }

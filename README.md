@@ -74,7 +74,7 @@ Playlist covers need Navidrome 0.61 or newer. Other Subsonic servers might work,
 ## Limits
 
 - There is no CarPlay app, and no iPad or Mac version.
-- This is a personal project. I use it on my iPhone with about 100 songs, so I don't know how it does with a big library.
+- This is a personal project. I use it on my iPhone with about 150 songs. With 20,000 songs, browsing and searching stayed quick in the iOS simulator on a Mac, but nobody has tried that on a phone.
 - iOS doesn't tell apps the bit depth of the output, or how Bluetooth compresses the sound, so Peebify can't show either.
 
 ## License

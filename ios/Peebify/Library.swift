@@ -303,7 +303,7 @@ final class Library {
             if force || remote.isEmpty || version == nil || version != UserDefaults.standard.string(forKey: "libraryVersion") {
                 let songs = try await server.allSongs()
                 guard server == self.server else { return }
-                replaceRemote(with: Self.sharingCovers(songs.map(\.asTrack)))
+                replaceRemote(with: Self.sharingCovers(Osu.tracks(songs)))
                 var counts = PlayCounts(songs: plays.songs.filter { Track.isImported($0.key) })
                 for song in songs { counts.songs[song.id] = song.plays }
                 counts.seen = songs.compactMap(\.played).max() ?? .distantPast

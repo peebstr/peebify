@@ -285,7 +285,7 @@ struct Server: Codable, Equatable {
         struct Song: Decodable {
             let id: String
             let title: String
-            let artist, displayAlbumArtist, album, albumId, suffix, coverArt: String?
+            let artist, displayAlbumArtist, album, albumId, suffix, coverArt, path: String?
             let discNumber, track, year, duration, bitDepth, samplingRate, bitRate: Int?
             let created, played: Date?
             let playCount: Int?

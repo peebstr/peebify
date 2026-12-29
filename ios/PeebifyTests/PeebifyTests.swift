@@ -504,6 +504,26 @@ final class PeebifyTests: XCTestCase {
         ])
     }
 
+    func testNamesOsuSongsAfterTheirFolder() throws {
+        func song(_ id: String, _ path: String, _ title: String, _ seconds: Int) -> String {
+            #"{"id":"\#(id)","title":"\#(title)","artist":"[Unknown Artist]","album":"[Unknown Album]","duration":\#(seconds),"suffix":"mp3","path":"\#(path)"}"#
+        }
+        let songs = "/win/osu!/Songs/"
+        let json = "[" + [
+            song("1", songs + "1053509 ViViD - HIKARI (TV Size) [no video]/audio.mp3", "audio", 90),
+            song("2", songs + "545351 Suzuki Konomi - Redo [no video]/audio.mp3", "audio", 90),
+            song("3", songs + "456524 Suzuki Konomi - Redo/redo.mp3", "Redo", 259),
+            song("4", songs + "43701 Various Artists - Stream Practice Maps/V2.mp3", "V2", 131),
+            song("5", songs + "43701 Various Artists - Stream Practice Maps/shinsekai.mp3", "shinsekai", 95),
+            song("6", "/Music/1053509 ViViD - HIKARI/audio.mp3", "audio", 90),
+        ].joined(separator: ",") + "]"
+        let tracks = Osu.tracks(try JSONDecoder.subsonic.decode([Server.Reply.Song].self, from: Data(json.utf8)))
+        XCTAssertEqual(tracks.map(\.id), ["1", "3", "4", "5", "6"])
+        XCTAssertEqual(tracks.map(\.title), ["HIKARI (TV Size)", "Redo", "V2", "shinsekai", "audio"])
+        XCTAssertEqual(tracks.map(\.artist), ["ViViD", "Suzuki Konomi", "Various Artists", "Various Artists", "[Unknown Artist]"])
+        XCTAssertEqual(tracks.map(\.genres), [["osu!"], ["osu!"], ["osu!"], ["osu!"], nil])
+    }
+
     func testSpokenFiller() {
         XCTAssertEqual(Library.meaningful("some music from Peebify"), "")
         XCTAssertEqual(Library.meaningful("Karma Police by Radiohead"), "Karma Police Radiohead")

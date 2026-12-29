@@ -505,23 +505,30 @@ final class PeebifyTests: XCTestCase {
     }
 
     func testNamesOsuSongsAfterTheirFolder() throws {
-        func song(_ id: String, _ path: String, _ title: String, _ seconds: Int) -> String {
-            #"{"id":"\#(id)","title":"\#(title)","artist":"[Unknown Artist]","album":"[Unknown Album]","duration":\#(seconds),"suffix":"mp3","path":"\#(path)"}"#
+        func song(_ id: String, _ path: String, _ title: String, _ seconds: Int, _ cover: String = "al-1") -> String {
+            let folder = path.split(separator: "/").dropLast().last ?? ""
+            return #"{"id":"\#(id)","title":"\#(title)","artist":"[Unknown Artist]","album":"[Unknown Album]","albumId":"\#(folder)","coverArt":"\#(cover)","duration":\#(seconds),"suffix":"mp3","path":"\#(path)"}"#
         }
-        let songs = "/win/osu!/Songs/"
         let json = "[" + [
-            song("1", songs + "1053509 ViViD - HIKARI (TV Size) [no video]/audio.mp3", "audio", 90),
-            song("2", songs + "545351 Suzuki Konomi - Redo [no video]/audio.mp3", "audio", 90),
-            song("3", songs + "456524 Suzuki Konomi - Redo/redo.mp3", "Redo", 259),
-            song("4", songs + "43701 Various Artists - Stream Practice Maps/V2.mp3", "V2", 131),
-            song("5", songs + "43701 Various Artists - Stream Practice Maps/shinsekai.mp3", "shinsekai", 95),
-            song("6", "/Music/1053509 ViViD - HIKARI/audio.mp3", "audio", 90),
+            song("1", "/maps/1053509 ViViD - HIKARI (TV Size) [no video]/audio.mp3", "audio", 90),
+            song("2", "/maps/545351 Suzuki Konomi - Redo [no video]/audio.mp3", "audio", 90),
+            song("3", "/maps/456524 Suzuki Konomi - Redo/redo.mp3", "Redo", 259),
+            song("4", "/maps/43701 Various Artists - Jump Training/V2.mp3", "V2", 131, "mf-4"),
+            song("5", "/maps/43701 Various Artists - Jump Training/shinsekai.mp3", "shinsekai", 95),
+            song("6", "[Unknown Artist]/[Unknown Album]/audio.mp3", "audio", 90),
+            song("7", "/Music/1053509 ViViD - HIKARI/audio.mp3", "audio", 90),
         ].joined(separator: ",") + "]"
-        let tracks = Osu.tracks(try JSONDecoder.subsonic.decode([Server.Reply.Song].self, from: Data(json.utf8)))
-        XCTAssertEqual(tracks.map(\.id), ["1", "3", "4", "5", "6"])
-        XCTAssertEqual(tracks.map(\.title), ["HIKARI (TV Size)", "Redo", "V2", "shinsekai", "audio"])
-        XCTAssertEqual(tracks.map(\.artist), ["ViViD", "Suzuki Konomi", "Various Artists", "Various Artists", "[Unknown Artist]"])
-        XCTAssertEqual(tracks.map(\.genres), [["osu!"], ["osu!"], ["osu!"], ["osu!"], nil])
+        let songs = try JSONDecoder.subsonic.decode([Server.Reply.Song].self, from: Data(json.utf8))
+        let (tracks, unnamed) = Osu.tracks(songs, maps: ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(unnamed, 1)
+        XCTAssertEqual(tracks.map(\.id), ["1", "3", "4", "5", "6", "7"])
+        XCTAssertEqual(tracks.map(\.title), ["HIKARI (TV Size)", "Redo", "V2", "shinsekai", "audio", "audio"])
+        XCTAssertEqual(tracks.prefix(4).map(\.artist), ["ViViD", "Suzuki Konomi", "Various Artists", "Various Artists"])
+        XCTAssertEqual(tracks.map(\.genres), [["osu!"], ["osu!"], ["osu!"], ["osu!"], ["osu!"], nil])
+        XCTAssertEqual(Library.sharingCovers(tracks)[2...3].map(\.coverID), ["mf-4", nil])
+        let named = Osu.named(tracks, ["1": .init(artist: "ViViD", title: "光"), "7": .init(artist: "x", title: "x")])
+        XCTAssertEqual([named[0].title, named[0].album, named[5].title], ["光", "HIKARI (TV Size)", "audio"])
+        XCTAssertEqual(Osu.tracks(songs, maps: []).tracks, songs.map(\.asTrack))
     }
 
     func testSpokenFiller() {

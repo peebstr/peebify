@@ -78,6 +78,10 @@ For songs without word times, add a free [Paxsenix](https://api.paxsenix.org/das
 
 Lyrics in another script, such as Japanese, Korean, Chinese, Russian, Greek or Hindi, have the same line in Latin letters underneath. It lights up word by word too when the lyrics do. Your iPhone works it out by itself, so it's there for every song, but a word with several readings can come out wrong. Chinese is always read as Mandarin. Arabic and Hebrew are left out, because they don't write most vowels. You can turn it off in the player's menu.
 
+## osu! songs
+
+Peebify can also play the songs of your osu!stable maps. [Here is how to set it up](osu.md).
+
 ## Song details
 
 You can correct an imported song's title, artist, album or cover, by hand, from your photos or from [MusicBrainz](https://musicbrainz.org). You can also correct a whole album at once.

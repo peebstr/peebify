@@ -47,6 +47,9 @@ final class Library {
     let playlists = Playlists()
 
     private var remote: [Track] = []
+    @ObservationIgnored private var osuNames = (try? JSONDecoder().decode([String: Osu.Name].self, from: Data(contentsOf: Storage.osu))) ?? [:] {
+        didSet { try? JSONEncoder().encode(osuNames).write(to: Storage.osu, options: .atomic) }
+    }
     private var known = Importer.saved()
     private(set) var duplicates: [(copy: Track, of: String)] = []
     @ObservationIgnored private var scanning: Task<Void, Never>?
@@ -128,7 +131,7 @@ final class Library {
         return songs.compactMap { self.importedFile($0).flatMap(FLACFile.init(url:))?.tags["MUSICBRAINZ_ALBUMARTISTID"] }.compactMap(UUID.init(uuidString:)).first?.uuidString.lowercased()
     }
 
-    func tracks(inGenre name: String) -> [Track] { name == Osu.genre ? osu : albums.flatMap(\.tracks).filter { $0.genres?.contains(name) ?? false } }
+    func tracks(inGenre name: String) -> [Track] { name == Osu.genre && !osu.isEmpty ? osu : albums.flatMap(\.tracks).filter { $0.genres?.contains(name) ?? false } }
 
     var favoriteTracks: [Track] { (tracks + osu).filter { favorites.contains($0.id) } }
 
@@ -265,6 +268,8 @@ final class Library {
         favorites = favorites.filter(Track.isImported)
         playlists.forgetServer()
         plays = PlayCounts(songs: plays.songs.filter { Track.isImported($0.key) })
+        UserDefaults.standard.removeObject(forKey: Osu.libraryKey)
+        osuNames = [:]
     }
 
     /// Covers a VPN going up or down too.
@@ -306,7 +311,14 @@ final class Library {
             if force || remote.isEmpty || version == nil || version != UserDefaults.standard.string(forKey: "libraryVersion") {
                 let songs = try await server.allSongs()
                 guard server == self.server else { return }
-                replaceRemote(with: Self.sharingCovers(Osu.tracks(songs)))
+                var maps: Set<String> = []
+                // The library can be gone, or closed to this account.
+                if let id = Osu.library { do { maps = Set(try await server.allSongs(in: id).map(\.id)) } catch Server.Failure.missing {} }
+                guard server == self.server else { return }
+                let found = Osu.tracks(songs, maps: maps)
+                UserDefaults.standard.set(found.unnamed > 0, forKey: Osu.lacksNamesKey)
+                replaceRemote(with: Osu.named(Self.sharingCovers(found.tracks), osuNames))
+                Task { await learnOsuNames(from: server) }
                 var counts = PlayCounts(songs: plays.songs.filter { Track.isImported($0.key) })
                 for song in songs { counts.songs[song.id] = song.plays }
                 counts.seen = songs.compactMap(\.played).max() ?? .distantPast
@@ -685,6 +697,24 @@ final class Library {
         }
     }
 
+    private func learnOsuNames(from server: Server) async {
+        var names = osuNames, missed = 0
+        for track in remote where track.genres == [Osu.genre] && track.albumArtist != Osu.various && names[track.id] == nil {
+            guard server == self.server, let name = try? await server.osuName(track.id) else {
+                missed += 1
+                // Without the plugin, none has one.
+                if missed == 20, names.isEmpty { return }
+                continue
+            }
+            names[track.id] = name
+        }
+        guard server == self.server, names != osuNames else { return }
+        osuNames = names
+        replaceRemote(with: Osu.named(remote, names))
+    }
+
+    func showOsu() { merge() }
+
     private func replaceRemote(with fresh: [Track]) {
         let ids = Set(fresh.map(\.id))
         remote = fresh + remote.filter { !ids.contains($0.id) && downloads.file($0) != nil }
@@ -712,7 +742,7 @@ final class Library {
         }
         let genresInFilter = Set(filter.genres.map { spellings[$0] ?? $0 })
         if filter.genres != genresInFilter { filter.genres = genresInFilter }
-        let maps = songs.filter { $0.genres == [Osu.genre] }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let maps = !Osu.isApart ? [] : songs.filter { $0.genres == [Osu.genre] }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         let music = maps.isEmpty ? songs : songs.filter { $0.genres != [Osu.genre] }
         if tracks != music || osu != maps {
             orders = [:]

@@ -12,6 +12,10 @@ ios/build-ipa.sh
 
 The result is `ios/build/Peebify.ipa`. To read a crash report, you also need `Peebify-symbols.zip` from the same build. Each release has both.
 
+## Build the Navidrome plugin
+
+The plugin for [osu! songs](osu.md) is in `plugin/`. The built file, `peebify-osu.ndp`, is in the repo, and releases include it as it is. After changing the plugin, raise the version in `manifest.json` and run `plugin/build.sh`. It needs Go, TinyGo and Binaryen.
+
 Pushing a change in `ios/` to `main` runs the tests, builds the IPA and publishes it as a release. If a test fails, nothing is published. Put `[skip ci]` in the last commit message to push without a release.
 
 The last number of the version goes up by one each time. To pick the version yourself, end a commit message with a line of its own:

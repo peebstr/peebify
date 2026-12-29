@@ -15,6 +15,7 @@ enum Storage {
     static let playlists = URL.applicationSupportDirectory.appending(path: "playlists.json")
     static let edits = URL.applicationSupportDirectory.appending(path: "edits.json")
     static let known = URL.applicationSupportDirectory.appending(path: "imported.json")
+    static let osu = URL.applicationSupportDirectory.appending(path: "osu.json")
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 
     static func original(_ path: String) -> URL {

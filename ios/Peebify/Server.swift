@@ -58,13 +58,22 @@ struct Server: Codable, Equatable {
         return "5 \(url) \(user) \(last) \(scan.count ?? 0)"
     }
 
-    func allSongs() async throws -> [Reply.Song] {
+    func libraries() async throws -> [Reply.Library] { try await call("getMusicFolders", timeout: 10).musicFolders?.musicFolder ?? [] }
+
+    /// What Peebify's Navidrome plugin says about an osu! song.
+    func osuName(_ id: String) async throws -> Osu.Name? {
+        let found = try await call("getLyricsBySongId", ["id": id], timeout: 10).lyricsList?.structuredLyrics?.first
+        guard let found, found.isBlank, let artist = found.displayArtist, let title = found.displayTitle, !title.isBlank, artist != Osu.various else { return nil }
+        return Osu.Name(artist: artist, title: title)
+    }
+
+    func allSongs(in library: Int? = nil) async throws -> [Reply.Song] {
         let page = 500
         var all: [Reply.Song] = []
         while true {
-            let reply = try await call("search3", [
-                "query": "", "songCount": "\(page)", "songOffset": "\(all.count)", "albumCount": "0", "artistCount": "0",
-            ])
+            var query = ["query": "", "songCount": "\(page)", "songOffset": "\(all.count)", "albumCount": "0", "artistCount": "0"]
+            query["musicFolderId"] = library.map(String.init)
+            let reply = try await call("search3", query)
             let songs = reply.searchResult3?.song ?? []
             all += songs
             if songs.count < page { return all }
@@ -247,7 +256,10 @@ struct Server: Codable, Equatable {
             let playlists: Lists?
             let playlist: Playlist?
             let artistInfo2: ArtistReply?
+            let musicFolders: Libraries?
         }
+        struct Libraries: Decodable { let musicFolder: [Library]? }
+        struct Library: Decodable { let id: Int, name: String? }
         struct Artist: Decodable { let id, name: String, coverArt, musicBrainzId: String? }
         struct ArtistReply: Decodable { let biography, musicBrainzId, lastFmUrl, largeImageUrl: String? }
         struct Albums: Decodable { let album: [Album]? }
@@ -279,7 +291,8 @@ struct Server: Codable, Equatable {
             let offset: Double?
             let line: [Line]?
             let cueLine: [Cues]?
-            let kind: String?
+            let kind, displayArtist, displayTitle: String?
+            var isBlank: Bool { (line ?? []).allSatisfy { $0.value.isBlank } }
         }
         struct Credit: Decodable { let name: String }
         struct Song: Decodable {
@@ -299,7 +312,7 @@ struct Server: Codable, Equatable {
 
 extension Server.Reply.Text {
     var asLyrics: Lyrics? {
-        guard let line, !line.isEmpty else { return nil }
+        guard let line, !isBlank else { return nil }
         func seconds(_ start: Double) -> Double { max(0, (start - (offset ?? 0)) / 1000) }
         return Lyrics(lines: line.enumerated().map { place, row in
             // Each singer can have cues of their own for part of a line.

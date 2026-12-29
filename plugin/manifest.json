@@ -1,0 +1,13 @@
+{
+  "name": "Peebify osu! names",
+  "author": "peebstr",
+  "version": "1.0.0",
+  "description": "Tells Peebify the original artist and title of osu! songs, from the .osu file next to them. It only reads files.",
+  "website": "https://github.com/peebstr/peebify/blob/main/docs/osu.md",
+  "permissions": {
+    "library": {
+      "reason": "To read the .osu files in your osu! library",
+      "filesystem": true
+    }
+  }
+}

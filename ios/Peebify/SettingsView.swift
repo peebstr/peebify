@@ -38,6 +38,7 @@ struct SettingsView: View {
     @AppStorage(ArtistInfo.onlineKey) private var onlineArtists = true
     @AppStorage(Player.showsHigherKey) private var showsHigher = false
     @AppStorage(Player.savesOnMobileDataKey) private var savesOnMobileData = false
+    @AppStorage(Osu.libraryKey) private var osuLibrary: Int?
     @State private var showsImporter = false
     @Environment(\.dismiss) private var dismiss
 
@@ -47,6 +48,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { ServerView().blackPage() } label: { row("Server", "server.rack", server) }
                     NavigationLink { SoulseekSettings().blackPage() } label: { row("Soulseek", "point.3.connected.trianglepath.dotted", account) }
+                    if library.server != nil { NavigationLink { OsuView().blackPage() } label: { row("osu! maps", "circle.circle", osuLibrary == nil ? "Off" : "On") } }
                 } header: { header("Accounts") }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {

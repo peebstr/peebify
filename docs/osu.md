@@ -1,0 +1,53 @@
+# osu! songs
+
+Peebify can play the songs of your osu!stable maps, with the names and pictures from the maps. Nothing is copied or changed. It doesn't work with osu!lazer, which stores its files without names.
+
+You need Navidrome 0.66 (the version this was tested with) on a machine that can read osu!'s `Songs` folder.
+
+## Navidrome
+
+1. Put a file called `.ndignore` in the `Songs` folder, so hit sounds aren't listed as songs:
+
+   ```
+   *.wav
+   normal-*
+   soft-*
+   drum-*
+   ```
+
+2. Maps keep their picture under any name, so let Navidrome use any. Your albums still use their usual covers first. In `navidrome.toml`:
+
+   ```toml
+   CoverArtPriority = "cover.*, folder.*, front.*, embedded, *.jpg, *.jpeg, *.png, external"
+   ```
+
+   Restart Navidrome.
+
+3. In Navidrome's web interface, add a library with the path of the `Songs` folder. Set Album grouping to "Folder (one album per folder)". Give your user access to it, then scan it.
+4. Open Players, then Peebify, and turn on Report Real Path. The names come from the folders, and Navidrome doesn't send those otherwise. Peebify is only in the list after it has connected once.
+
+## Peebify
+
+In Settings, open osu! maps and choose the library. The songs get a playlist of their own, called osu!, and stay out of your albums, artists and mixes. Search finds them too. To mix them with your other music, turn off "Keep in their own playlist".
+
+If two maps have the same artist and title, Peebify shows the longer song.
+
+Maps by "Various Artists", such as practice maps, have different songs in one folder. Those keep the names in their files. If one of the files has its own cover, the others in that folder have none, because Navidrome would give them all that one.
+
+## Original names
+
+Folder names are in Latin letters. To see 光 instead of HIKARI, add the plugin `peebify-osu.ndp` from the [latest release](../../../releases/latest). It reads the `.osu` files next to a song, and has no access to the network.
+
+1. Copy it to the `plugins` folder in Navidrome's data folder. Navidrome's user has to be able to read it.
+2. Add it to the end of the lyrics sources in `navidrome.toml`, then restart Navidrome:
+
+   ```toml
+   LyricsPriority = ".ttml,.yaml,.yml,.elrc,.lrc,.srt,.txt,embedded,peebify-osu"
+   ```
+
+3. In the web interface, open Plugins, then Peebify osu! names. Select your osu! library and enable the plugin. It doesn't need write access.
+4. Pull down on Home in Peebify. It asks for each song's name once and remembers it.
+
+It's a lyrics plugin because that's the only kind Navidrome asks about a single song. It sends the names with an empty line of lyrics, which Peebify doesn't show. Other apps may show an empty lyrics page for these songs.
+
+Search finds a song by both names.

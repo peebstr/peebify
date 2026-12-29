@@ -126,7 +126,7 @@ private struct ClashRow: View {
     private func settle(_ choice: Playlist.Choice) { withAnimation { library.changePlaylists { $0.settle(playlist.id, choice) } } }
 }
 
-private struct PictureRow<Picture: View>: View {
+struct PictureRow<Picture: View>: View {
     let title: String
     var count: Int?
     var isClashing = false

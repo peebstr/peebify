@@ -36,6 +36,17 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(file.picture, Data([1, 2, 3]))
     }
 
+    func testAReissueKeepsItsOriginalYear() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (name, tags) in ["reissue": ["DATE=2023-11-03", "ORIGINALDATE=2012-11-13"], "empty": ["DATE=2023", "ORIGINALDATE="], "plain": ["DATE=2023"]] {
+            try flac(rate: 44100, bits: 16, samples: 44100, tags: tags).write(to: root.appending(path: name + ".flac"))
+        }
+        let years = await Importer.scan(root).mapValues(\.track.year)
+        XCTAssertEqual(years, ["reissue.flac": 2012, "empty.flac": 2023, "plain.flac": 2023])
+    }
+
     func testSkipsAnID3TagBeforeTheStream() {
         let tag = Array("ID3".utf8) + [4, 0, 0, 0, 0, 1, 0] + [UInt8](repeating: 0, count: 128)
         XCTAssertEqual(FLACFile(data: Data(tag) + flac(rate: 44100, bits: 16, samples: 1))?.bitDepth, 16)
@@ -567,6 +578,12 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(player.queue.dropFirst().map(\.id), ["c", "a", "b"])
         player.moveToTop(1)
         XCTAssertEqual(player.queue.dropFirst().map(\.id), ["c", "a", "b"])
+        player.playNow(song("b", "B"))
+        XCTAssertFalse(player.isPlayingAdded, "it was already in the queue")
+        player.playNow(song("x", "X"))
+        XCTAssertTrue(player.isPlayingAdded)
+        player.jump(to: 0)
+        XCTAssertFalse(player.isPlayingAdded)
         player.dequeue([1])
         player.play([player.queue[0]], bySiri: true)
         XCTAssertNil(library.toast, "Undo is for the old queue")
@@ -934,6 +951,28 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(edit.applied(to: both).credits, ["Zoe", "Al"])
         edit.artist = "Zoe"
         XCTAssertEqual(edit.applied(to: both).credits, ["Zoe"])
+    }
+
+    func testSortsArtistsByTheirLatinNames() {
+        let names = ["The Weeknd", "Zoe", "さユり", "Frank Ocean", "Кино", "THE ORAL CIGARETTES", "Tyler, The Creator"]
+        let albums = Album.group(names.map { made($0, $0, album: $0, by: $0) })
+        let sorted = ["Frank Ocean", "Кино", "THE ORAL CIGARETTES", "さユり", "Tyler, The Creator", "The Weeknd", "Zoe"]
+        XCTAssertEqual(Artist.all(in: albums).map(\.name), sorted)
+        XCTAssertEqual(Order.artist.sorted(albums).map(\.artist), sorted)
+        let songs = Order.artist.parts(albums.flatMap(\.tracks))
+        XCTAssertEqual(songs.tracks.map(\.artist), sorted)
+        XCTAssertEqual(songs.parts.map(\.letter), ["F", "K", "O", "S", "T", "W", "Z"])
+    }
+
+    func testMergesSpellingsOfAGenre() {
+        let songs = [["Hip Hop", "J-Pop"], ["Hip Hop"], ["Hip-Hop"], ["hip hop", "R&B"], ["J-POP"], ["!"], ["?"]].enumerated().map { index, genres in
+            var song = made("\(index)", "A")
+            song.genres = genres
+            return song
+        }
+        XCTAssertEqual(Genre.spellings(in: songs), [
+            "Hip Hop": "Hip Hop", "Hip-Hop": "Hip Hop", "hip hop": "Hip Hop", "J-Pop": "J-POP", "J-POP": "J-POP", "R&B": "R&B", "!": "!", "?": "?",
+        ])
     }
 
     @MainActor

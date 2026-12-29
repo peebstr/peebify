@@ -4,12 +4,12 @@ import Synchronization
 /// shortcut: the first search reads every title that isn't in Latin letters. Do it when the library loads if that gets slow.
 enum LatinSearch {
     private static let key = "latinArtists"
-    private static let known = Mutex((artists: UserDefaults.standard.value([String: String].self, for: key) ?? [:], read: [String: String]()))
+    private static let known = Mutex((artists: UserDefaults.standard.value([String: String].self, for: key) ?? [:], read: [String: String](), sorting: [String: String]()))
 
     static func learn(_ artists: [String: String]) {
         let artists = artists.filter { !$0.key.isEmpty && !isPlain($0.key) }
         UserDefaults.standard.save(artists, for: key)
-        known.withLock { $0 = (artists, [:]) }
+        known.withLock { $0 = (artists, [:], [:]) }
     }
 
     static func finds(_ words: [Substring], in fields: [String]) -> Bool {
@@ -21,6 +21,29 @@ enum LatinSearch {
             let plain = plain(String(word))
             return line.localizedStandardContains(word) || !plain.isEmpty && latin.contains(plain)
         }
+    }
+
+    static func sortName(_ name: String) -> String {
+        if let found = known.withLock({ $0.sorting[name] }) { return found }
+        var sorting = name
+        // A sort name like "Ocean, Frank" would put artists in Latin letters where nobody looks.
+        if Romanizer(song: name).line(name) != nil {
+            let given = known.withLock { $0.artists[name] } ?? name
+            sorting = Romanizer(song: name).line(given) ?? given
+        } else if name.lowercased().hasPrefix("the "), name.count > 4 {
+            sorting = String(name.dropFirst(4))
+        }
+        known.withLock { $0.sorting[name] = sorting }
+        return sorting
+    }
+
+    static func sorted<Item>(_ items: [Item], byArtist name: (Item) -> String) -> [(item: Item, sortName: String)] {
+        items.map { ($0, sortName(name($0)), name($0)) }
+            .sorted {
+                let order = $0.1.localizedStandardCompare($1.1)
+                return order == .orderedSame ? $0.2 < $1.2 : order == .orderedAscending
+            }
+            .map { ($0.0, $0.1) }
     }
 
     /// Every reading, each starting with "|".

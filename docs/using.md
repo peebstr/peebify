@@ -8,7 +8,7 @@ If the connection drops, the song goes on from the same spot once the server ans
 
 iOS can't jump accurately in a FLAC file it streams. On Wi-Fi, Peebify downloads a FLAC song while it plays, then the next one. A jump waits until the whole file is there. The file is deleted when another song takes over. On mobile data, or with less than 1 GB free, a song is only downloaded when you jump in it. You can turn on "Load whole songs on mobile data" in Settings.
 
-In the player, swipe the cover to change songs, and tap the artist to open it. If a song has several, you can pick one. The top shows the playlist, album, artist, mix or genre you're playing from, and tapping it takes you there. It's empty when you play from Songs or Search, with Shuffle all, or with Siri.
+In the player, swipe the cover to change songs, and tap the artist to open it. If a song has several, you can pick one. The top shows the playlist, album, artist, mix or genre you're playing from, and tapping it takes you there. While a song you added to the queue from somewhere else plays, it says Queue and opens the queue. It's empty when you play from Songs or Search, with Shuffle all, or with Siri.
 
 Tap the quality under the seek bar to see the bit rate. If the song plays at a lower sample rate than its own, that shows too, such as `96 → 48 kHz`. A higher rate loses nothing, so it only shows if you turn on "Show all rate changes" in Settings.
 
@@ -18,11 +18,13 @@ On iOS 27, say "play music in Peebify", and Siri resumes the last song, or shuff
 
 Home starts with how many artists, albums and songs you have, on your server and this iPhone together, then your favorites and playlists. Below them are the albums you played and added last, a button that shuffles everything, and three mixes: most played, forgotten and never played. The mixes use Navidrome's play counts, so plays from other apps count too.
 
+Search shows your biggest genres before you type, and finds genres by name. Different spellings of a genre, like "Hip-Hop" and "hip hop", count as one.
+
 Filters narrow the library by quality, genre, date added, and whether a song is on the phone. The phone button in the library shows only what plays without the server.
 
 Swipe a song right to play it next or add it to the queue. Hold a song, album, artist or playlist for more. To change several songs at once, tap "..." above a list, then Select songs.
 
-An artist's page lists their albums by year and the songs they appear on, also as a guest. The Artists list leaves out people who are only guests, but Search finds them. If a photo or biography is found, it shows them and says where they're from:
+An artist's page lists their songs, their albums by year, and the songs they appear on, also as a guest. The Artists list leaves out people who are only guests, but Search finds them. It ignores "The", and sorts names in other scripts by the Latin sort name in your files' tags, or by how your iPhone reads them. If a photo or biography is found, it shows them and says where they're from:
 
 1. Your server is asked first. Navidrome looks artists up on Deezer and other services, unless you turned that off there.
 2. If you added a [fanart.tv](https://fanart.tv) key in Settings, a missing photo comes from there. fanart.tv gets the key and the artist's MusicBrainz id.

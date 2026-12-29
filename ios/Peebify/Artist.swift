@@ -118,28 +118,39 @@ struct ArtistView: View {
     @Environment(Library.self) private var library
     @State private var info: ArtistInfo?
     @State private var showsAll = false
+    @State private var showsSongs = false
     @State private var selection = Selection()
     let name: String
 
     var body: some View {
         let (albums, guest) = library.music(by: name)
-        let tracks = albums.flatMap(\.tracks) + guest
+        let own = albums.flatMap(\.tracks), tracks = own + guest
+        let shown = showsSongs || selection.isOn || own.count <= 6 ? own.count : 5
         List {
             if let info { about(info).plainRow() }
             PlayButtons(tracks: tracks, subject: .artist(name)).plainRow()
-            if !albums.isEmpty { AlbumGrid(albums: albums, showsYear: true).padding(.vertical, 8).plainRow() }
+            if !own.isEmpty {
+                Text("Songs").sectionTitle().plainRow()
+                TrackRows(tracks: tracks, subject: .artist(name), range: 0..<shown)
+                if shown < own.count {
+                    Button("Show all \(own.count) songs") { withAnimation { showsSongs = true } }
+                        .font(.mono(.footnote, .bold)).foregroundStyle(.blue).plainRow()
+                }
+                Text("Albums").sectionTitle().plainRow()
+                AlbumGrid(albums: albums, showsYear: true).padding(.vertical, 8).plainRow()
+            }
             if !guest.isEmpty {
                 Text("Appears on").sectionTitle().plainRow()
-                TrackRows(tracks: guest, subject: .artist(name))
+                TrackRows(tracks: tracks, subject: .artist(name), range: own.count..<tracks.count)
             }
         }
         .songList()
-        .selecting(selection, from: guest)
+        .selecting(selection, from: tracks)
         .pageTitle(name)
         .leaves(when: tracks.isEmpty)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                OptionsMenu(subject: .artist(name), tracks: tracks, selection: guest.isEmpty ? nil : selection)
+                OptionsMenu(subject: .artist(name), tracks: tracks, selection: selection)
                 DownloadButton(tracks: tracks)
             }
         }

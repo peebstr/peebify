@@ -88,8 +88,9 @@ struct LibraryView: View {
 }
 
 private struct SongList: View {
-    private struct Request: Equatable { let tracks: [Track], order: Order }
+    private struct Request: Equatable { let tracks: [Track], order: Order, revision: Int }
 
+    @Environment(Library.self) private var library
     let tracks: [Track]
     let order: Order
     let selection: Selection
@@ -106,7 +107,7 @@ private struct SongList: View {
         .songList()
         .listSectionIndexVisibility(showsIndex ? .visible : .hidden)
         .selecting(selection, from: shown.tracks)
-        .task(id: Request(tracks: tracks, order: order)) {
+        .task(id: Request(tracks: tracks, order: order, revision: library.revision)) {
             let sorted = await Self.sort(tracks, by: order)
             guard !Task.isCancelled else { return }
             // shortcut: big libraries change at once, animate them too if iOS gets fast enough at comparing long lists.
@@ -118,12 +119,15 @@ private struct SongList: View {
 }
 
 private struct ArtistList: View {
+    @Environment(Library.self) private var library
     let albums: [Album]
 
     var body: some View {
+        // New sort names change the order, but not the albums.
+        let _ = library.revision
         let artists = Artist.all(in: albums)
         List {
-            ForEach(Order.Part.split(artists.map(\.name))) { part in
+            ForEach(Order.Part.split(artists.map { LatinSearch.sortName($0.name) })) { part in
                 Section {
                     ForEach(artists[part.range]) { ArtistRow(artist: $0) }.plainRow(besideIndex: artists.count > 20)
                 }
@@ -342,6 +346,7 @@ struct SearchView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var text = ""
     @State private var found: SearchFound?
+    @State private var showsGenres = false
     @State private var selection = Selection()
     @FocusState private var isTyping: Bool
 
@@ -378,7 +383,7 @@ struct SearchView: View {
                 if !library.genres.isEmpty {
                     Text("Genres").sectionTitle()
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 300 : 150), spacing: 12)], spacing: 12) {
-                        ForEach(library.genres, id: \.self) { genre in
+                        ForEach(showsGenres ? library.genres[...] : library.genres.prefix(12), id: \.self) { genre in
                             NavigationLink(value: genre) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(genre.name).font(.mono(.subheadline, .medium))
@@ -393,6 +398,12 @@ struct SearchView: View {
                             .buttonStyle(.plain)
                             .menu(.genre(genre.name))
                         }
+                    }
+                    if !showsGenres, library.genres.count > 12 {
+                        Button { withAnimation { showsGenres = true } } label: {
+                            Text("Show all \(library.genres.count) genres").font(.mono(.footnote, .bold)).frame(minHeight: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).foregroundStyle(.blue)
                     }
                 } else if !library.albums.isEmpty {
                     Text("Recently added").sectionTitle()
@@ -414,12 +425,15 @@ private struct SearchResults: View {
     @Environment(Library.self) private var library
     @State private var showsArtists = false
     @State private var showsAlbums = false
+    @State private var showsGenres = false
     let found: SearchFound
 
     var body: some View {
         let (text, results, albums, artists) = (found.text, found.songs, found.albums, found.artists)
         let words = text.split(separator: " ")
         let playlists = library.playlists.all.filter { playlist in LatinSearch.finds(words, in: [playlist.name]) }
+        let typed = Genre.key(text)
+        let genres = typed.isEmpty ? [] : library.genres.filter { Genre.key($0.name).contains(typed) }
         List {
             if !artists.isEmpty {
                 Section {
@@ -449,12 +463,22 @@ private struct SearchResults: View {
             if !playlists.isEmpty {
                 Section { ForEach(playlists) { PlaylistRow(playlist: $0) }.plainRow() } header: { header("Playlists") }
             }
+            if !genres.isEmpty {
+                Section {
+                    ForEach(showsGenres ? genres[...] : genres.prefix(3), id: \.self) { genre in
+                        NavigationLink(value: genre) { PictureRow(title: genre.name, count: genre.count) { Image(systemName: "music.quarternote.3") } }
+                            .menu(.genre(genre.name))
+                    }
+                    .plainRow()
+                    if !showsGenres, genres.count > 3 { more(genres.count, "genres") { showsGenres = true } }
+                } header: { header("Genres") }
+            }
             if !results.isEmpty { Section { TrackRows(tracks: results) } header: { header("Songs") } }
         }
         .songList()
-        .onChange(of: text) { (showsArtists, showsAlbums) = (false, false) }
+        .onChange(of: text) { (showsArtists, showsAlbums, showsGenres) = (false, false, false) }
         .overlay {
-            if results.isEmpty, artists.isEmpty, albums.isEmpty, playlists.isEmpty {
+            if results.isEmpty, artists.isEmpty, albums.isEmpty, playlists.isEmpty, genres.isEmpty {
                 Blank("No results", "magnifyingglass", "Nothing in your library matches \"\(text)\".")
             }
         }

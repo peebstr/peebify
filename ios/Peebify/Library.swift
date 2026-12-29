@@ -136,6 +136,8 @@ final class Library {
     }
 
     private func sortedAlbums(by order: Order) -> [Album] {
+        // New sort names change the order, but not the albums.
+        _ = revision
         let titled = albums
         if let done = orders[order] { return done }
         let sorted = order.sorted(titled)
@@ -307,7 +309,11 @@ final class Library {
                 counts.seen = songs.compactMap(\.played).max() ?? .distantPast
                 plays = counts
                 // This login needs the password itself, which plain HTTP would show to others on the network.
-                if server.url.scheme == "https", let artists = try? await server.latinArtists(), server == self.server { LatinSearch.learn(artists) }
+                if server.url.scheme == "https", let artists = try? await server.latinArtists(), server == self.server { 
+                    LatinSearch.learn(artists)
+                    orders = [:]
+                    revision += 1
+                }
                 UserDefaults.standard.set(version, forKey: "libraryVersion")
             }
             await send()
@@ -694,10 +700,19 @@ final class Library {
             favorites.insert(id)
         }
         if copies != merged.copies { copies = merged.copies }
-        if tracks != merged.tracks {
+        let spellings = Genre.spellings(in: merged.tracks)
+        let songs = merged.tracks.map { track in
+            var song = track
+            var seen: Set<String> = []
+            song.genres = track.genres?.compactMap { spellings[$0] }.filter { seen.insert($0).inserted }
+            return song
+        }
+        let genresInFilter = Set(filter.genres.map { spellings[$0] ?? $0 })
+        if filter.genres != genresInFilter { filter.genres = genresInFilter }
+        if tracks != songs {
             orders = [:]
             revision += 1
-            tracks = merged.tracks
+            tracks = songs
             albums = Album.group(tracks)
             albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
             counts = [(Artist.all(in: albums).count, "artist"), (albums.count, "album"), (tracks.count, "song")]

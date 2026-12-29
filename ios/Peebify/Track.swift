@@ -124,19 +124,22 @@ enum Order: String, CaseIterable {
     func sorted(_ albums: [Album]) -> [Album] {
         switch self {
         case .title: albums
-        case .artist: albums.sorted { $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
+        case .artist: LatinSearch.sorted(albums, byArtist: \.artist).map(\.item)
         case .newest: albums.map { ($0, $0.created) }.sorted { $0.1 > $1.1 }.map(\.0)
         }
     }
 
     func parts(_ tracks: [Track]) -> (tracks: [Track], parts: [Part]) {
-        func name(_ track: Track) -> String { self == .artist ? track.albumArtist : track.title }
         guard self != .newest else {
             let sorted = tracks.sorted { ($0.created ?? .distantPast) > ($1.created ?? .distantPast) }
             return (sorted, [Part(letter: "", range: sorted.indices)])
         }
-        let sorted = tracks.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
-        return (sorted, Part.split(sorted.map(name)))
+        if self == .artist {
+            let sorted = LatinSearch.sorted(tracks, byArtist: \.albumArtist)
+            return (sorted.map(\.item), Part.split(sorted.map(\.sortName)))
+        }
+        let sorted = tracks.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return (sorted, Part.split(sorted.map(\.title)))
     }
 
     struct Part: Identifiable, Equatable {
@@ -158,7 +161,21 @@ enum Order: String, CaseIterable {
     }
 }
 
-struct Genre: Hashable { let name: String, count: Int }
+struct Genre: Hashable {
+    let name: String, count: Int
+
+    static func key(_ name: String) -> String { name.lowercased().filter { $0.isLetter || $0.isNumber } }
+
+    static func spellings(in tracks: [Track]) -> [String: String] {
+        let counts = tracks.reduce(into: [String: Int]()) { counts, track in (track.genres ?? []).forEach { counts[$0, default: 0] += 1 } }
+        var names: [String: String] = [:]
+        for same in Dictionary(grouping: counts.keys, by: { key($0).isEmpty ? $0 : key($0) }).values {
+            let usual = same.min { (-counts[$0]!, $0) < (-counts[$1]!, $1) }!
+            for name in same { names[name] = usual }
+        }
+        return names
+    }
+}
 
 struct Artist: Identifiable {
     var id: String { name }
@@ -174,8 +191,8 @@ struct Artist: Identifiable {
             let first = Set(tracks.compactMap(\.credits.first))
             guests = guests.filter { first.contains($0.key) }
         }
-        return (own.map { Artist(name: $0, albums: $1, songs: []) } + guests.map { Artist(name: $0, albums: [], songs: $1) })
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let artists = own.map { Artist(name: $0, albums: $1, songs: []) } + guests.map { Artist(name: $0, albums: [], songs: $1) }
+        return LatinSearch.sorted(artists, byArtist: \.name).map(\.item)
     }
 
     var details: String {

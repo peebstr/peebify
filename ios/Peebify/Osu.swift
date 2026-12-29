@@ -8,11 +8,13 @@ enum Osu {
     static let genre = "osu!"
     static let libraryKey = "osuLibrary"
     static let apartKey = "osuApart"
+    static let countedKey = "osuCounted"
     static let lacksNamesKey = "osuLacksNames"
     static let various = "Various Artists"
 
     static var library: Int? { UserDefaults.standard.object(forKey: libraryKey) as? Int }
     static var isApart: Bool { UserDefaults.standard.object(forKey: apartKey) as? Bool ?? true }
+    static var isCounted: Bool { UserDefaults.standard.object(forKey: countedKey) as? Bool ?? true }
 
     static func tracks(_ songs: [Server.Reply.Song], maps: Set<String>) -> (tracks: [Track], unnamed: Int) {
         var tracks: [Track] = [], places: [[String]: Int] = [:], unnamed = 0
@@ -63,6 +65,7 @@ struct OsuView: View {
     @Environment(Library.self) private var library
     @AppStorage(Osu.libraryKey) private var chosen: Int?
     @AppStorage(Osu.apartKey) private var isApart = true
+    @AppStorage(Osu.countedKey) private var isCounted = true
     @AppStorage(Osu.lacksNamesKey) private var lacksNames = false
     @State private var libraries: [Server.Reply.Library] = []
     @State private var problem: String?
@@ -81,6 +84,7 @@ struct OsuView: View {
                 .disabled(library.isSyncing)
                 if chosen != nil {
                     Toggle("Keep in their own playlist", isOn: $isApart).tint(.green).onChange(of: isApart) { library.showOsu() }
+                    if isApart { Toggle("Count them on Home", isOn: $isCounted).tint(.green).onChange(of: isCounted) { library.showOsu() } }
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {

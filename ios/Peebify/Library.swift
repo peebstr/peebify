@@ -713,7 +713,17 @@ final class Library {
         replaceRemote(with: Osu.named(remote, names))
     }
 
-    func showOsu() { merge() }
+    func showOsu() {
+        merge()
+        count()
+    }
+
+    private func count() {
+        let countsOsu = Osu.isCounted && !osu.isEmpty
+        let albums = countsOsu ? Album.group(tracks + osu) : albums
+        counts = [(Artist.all(in: albums).count, "artist"), (albums.count, "album"), (tracks.count + (countsOsu ? osu.count : 0), "song")]
+            .map { "\($0.formatted()) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " · ")
+    }
 
     private func replaceRemote(with fresh: [Track]) {
         let ids = Set(fresh.map(\.id))
@@ -750,8 +760,7 @@ final class Library {
             (tracks, osu) = (music, maps)
             albums = Album.group(tracks)
             albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
-            counts = [(Artist.all(in: albums).count, "artist"), (albums.count, "album"), (tracks.count, "song")]
-                .map { "\($0.formatted()) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " · ")
+            count()
             byID = Dictionary(songs.map { ($0.id, $0) }) { first, _ in first }
             for (copy, id) in unique.others where byID[copy.id] == nil { byID[copy.id] = byID[id] }
             genres = tracks.reduce(into: [String: Int]()) { counts, track in Set(track.genres ?? []).forEach { counts[$0, default: 0] += 1 } }

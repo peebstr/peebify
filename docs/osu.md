@@ -28,7 +28,7 @@ You need Navidrome 0.66 (the version this was tested with) on a machine that can
 
 ## Peebify
 
-In Settings, open osu! maps and choose the library. The songs get a playlist of their own, called osu!, and stay out of your albums, artists and mixes. Search finds them too. To mix them with your other music, turn off "Keep in their own playlist".
+In Settings, open osu! maps and choose the library. The songs get a playlist of their own, called osu!, and stay out of your albums, artists and mixes. Search finds them too. The numbers at the top of Home include them unless you turn off "Count them on Home". To mix them with your other music, turn off "Keep in their own playlist".
 
 If two maps have the same artist and title, Peebify shows the longer song.
 

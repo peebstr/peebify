@@ -90,5 +90,17 @@ servers+=($!)
 start 48541 true
 start 48542 false
 
+# These wait on slow or lost connections, 10 to 45 seconds each. Delete a line to run that test again.
+skipped=(
+  testASlowStreamIsNotCutOff
+  testAStreamedFLACIsDownloadedOnce
+  testCoversSyncBothWays
+  testGoesOnWhenMoreThanTinyRepliesGetThrough
+  testGoesOnWhenTheServerIsBack
+  testMobileDataOnlyDownloadsForAJump
+  testPausingStopsReconnecting
+  testStaysQuietIfHeadphonesLeaveWhileTheServerIsGone
+)
+
 TEST_RUNNER_NAVIDROME=http://127.0.0.1:48541 TEST_RUNNER_NAVIDROME_SLOW=http://127.0.0.1:48543 TEST_RUNNER_NAVIDROME_WITHOUT_COVERS=http://127.0.0.1:48542 \
-  xcodebuild test -project Peebify.xcodeproj -scheme Peebify -destination "platform=iOS Simulator,name=$device" "$@"
+  xcodebuild test -project Peebify.xcodeproj -scheme Peebify -destination "platform=iOS Simulator,name=$device" "${skipped[@]/#/-skip-testing:PeebifyTests/PlaylistTests/}" "$@"

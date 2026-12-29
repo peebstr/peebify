@@ -1,5 +1,6 @@
 import AVFoundation
 import Synchronization
+import UniformTypeIdentifiers
 
 final class ArrivingSong: NSObject, @unchecked Sendable {
     private enum State { case idle, arriving, done, failed(Error) }
@@ -76,7 +77,7 @@ final class ArrivingSong: NSObject, @unchecked Sendable {
 
     func item() -> AVPlayerItem {
         // iOS only asks the app for the bytes of addresses it doesn't know.
-        let asset = AVURLAsset(url: URL(string: "peebify://song.flac")!)
+        let asset = AVURLAsset(url: URL(string: "peebify://song")!)
         asset.resourceLoader.setDelegate(self, queue: queue)
         return AVPlayerItem(asset: asset)
     }
@@ -122,7 +123,7 @@ final class ArrivingSong: NSObject, @unchecked Sendable {
         guard requests.contains(where: { $0 === request }) else { return }
         guard let total else { return }
         if let information = request.contentInformationRequest {
-            (information.contentType, information.contentLength, information.isByteRangeAccessSupported) = ("org.xiph.flac", Int64(total), true)
+            (information.contentType, information.contentLength, information.isByteRangeAccessSupported) = (UTType(filenameExtension: file.pathExtension)?.identifier, Int64(total), true)
         }
         if let data = request.dataRequest {
             let from = Int(data.currentOffset)

@@ -187,7 +187,7 @@ final class Player {
         publishState()
         if isReconnecting || isFetching { return }
         guard let item = av.currentItem else { return }
-        if isStreaming, current?.format == "FLAC", goal >= 1 {
+        if isStreaming, let current, Self.jumpsInexactly(current), goal >= 1 {
             if isPlaying { load(index, at: goal) } else { waitForPlay(at: goal) }
             return
         }
@@ -362,9 +362,11 @@ final class Player {
         av.play()
     }
 
-    /// iOS guesses where to jump to in a streamed FLAC and ignores its seek table. The sound can be a minute off the time it shows.
+    /// iOS guesses where to jump to in these when it streams them, and ignores a FLAC's seek table. The sound can be a minute off the time it shows.
+    nonisolated static func jumpsInexactly(_ track: Track) -> Bool { ["FLAC", "OPUS", "OGG", "MP3"].contains(track.format) }
+
     private func needsWholeFile(at seconds: Double) -> Bool {
-        guard seconds >= 1, let current, current.format == "FLAC", arriving[current.id]?.isDone != true else { return false }
+        guard seconds >= 1, let current, Self.jumpsInexactly(current), arriving[current.id]?.isDone != true else { return false }
         return library.localFile(current) == nil && library.server != nil
     }
 
@@ -444,7 +446,7 @@ final class Player {
             if track.id == current?.id { song.startOrResume() }
             return song.item()
         }
-        if track.format == "FLAC", savesStreams, let server = library.server {
+        if Self.jumpsInexactly(track), savesStreams, let server = library.server {
             let song = ArrivingSong(track, from: server)
             arriving[track.id] = song
             return song.item()

@@ -60,7 +60,7 @@ struct SettingsView: View {
                     } set: { library.downloads.mobileData = $0 ? .refused : .allowed }) { label("Download on Wi-Fi only", "wifi") }.tint(.green)
                     Toggle(isOn: $savesOnMobileData) { label("Load whole songs on mobile data", "arrow.down.to.line") }.tint(.green)
                 } header: { header("Mobile data") } footer: {
-                    Text("Whole FLAC songs let you jump around in them, but songs you skip use more data. On Wi-Fi they always load whole. Hotspots count as mobile data.")
+                    Text("Whole songs let you jump around in them, but songs you skip use more data. On Wi-Fi they always load whole. Hotspots count as mobile data.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {

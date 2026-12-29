@@ -525,8 +525,8 @@ final class PlaylistTests: XCTestCase {
     }
 
     /// The server names a new cover some time after it got it.
-    private func waitForCover(_ list: String, otherThan old: String? = nil) async throws -> String {
-        for _ in 0..<60 {
+    private func waitForCover(_ list: String, otherThan old: String? = nil, tries: Int = 60) async throws -> String {
+        for _ in 0..<tries {
             if let cover = try await server.playlist(list).coverArt, cover.contains("_"), cover != old { return cover }
             try await Task.sleep(for: .milliseconds(500))
         }
@@ -536,7 +536,7 @@ final class PlaylistTests: XCTestCase {
     func testCoversSyncBothWays() async throws {
         try await connect()
         let list = try await server.createPlaylist("Mix", comment: nil, songs: [a]).id
-        let automatic = try? await waitForCover(list)
+        let automatic = try? await waitForCover(list, tries: 6)
         try await sync()
         let id = playlists.all[0].id
         XCTAssertEqual(playlists[id]?.shownCover, automatic)

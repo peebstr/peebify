@@ -94,7 +94,6 @@ start 48542 false
 skipped=(
   testASlowStreamIsNotCutOff
   testAStreamedFLACIsDownloadedOnce
-  testCoversSyncBothWays
   testGoesOnWhenMoreThanTinyRepliesGetThrough
   testGoesOnWhenTheServerIsBack
   testMobileDataOnlyDownloadsForAJump

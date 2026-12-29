@@ -120,7 +120,9 @@ final class Playlists {
 
     init(file: URL = Storage.playlists) {
         self.file = file
-        saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+        let loaded = Storage.load(Saved.self, from: file, name: "playlists")
+        saved = loaded.value ?? Saved()
+        problem = loaded.problem
         // Playlists saved before 0.7 have no base.
         for index in saved.all.indices where saved.all[index].base == nil && saved.all[index].serverID != nil && !saved.all[index].isUnsent {
             saved.all[index].base = saved.all[index].content

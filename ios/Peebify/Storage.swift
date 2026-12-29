@@ -49,6 +49,17 @@ enum Storage {
         return url
     }
 
+    /// The next save would overwrite a file that can't be read, so it's moved to where the Files app shows it.
+    static func load<Value: Decodable>(_ type: Value.Type, from file: URL, name: String) -> (value: Value?, problem: String?) {
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return (nil, nil) }
+        do { return (try JSONDecoder().decode(type, from: Data(contentsOf: file)), nil) } catch {
+            let kept = "\(file.deletingPathExtension().lastPathComponent)-unreadable-\(Int(Date.now.timeIntervalSince1970)).json"
+            do { try FileManager.default.moveItem(at: file, to: imports.appending(path: kept)) }
+            catch { return (nil, "Your \(name) couldn't be read, and the file couldn't be set aside: \(error.localizedDescription)") }
+            return (nil, "Your \(name) couldn't be read. The file is kept as \(kept) in Peebify's folder in the Files app.")
+        }
+    }
+
     static func artworkFile(_ coverID: String) -> URL {
         artwork.appending(path: coverID.replacing("/", with: "_"))
     }

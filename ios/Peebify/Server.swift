@@ -21,6 +21,9 @@ struct Server: Codable, Equatable {
 
     func isOtherAccount(than old: Server) -> Bool { url != old.url || user != old.user }
 
+    /// Navidrome's own API needs the password itself, which plain HTTP would show to others on the network.
+    var canSendPassword: Bool { url.scheme?.lowercased() == "https" || url.host() == "127.0.0.1" }
+
     func endpoint(_ name: String, _ query: [String: String] = [:]) -> URL {
         let salt = UUID().uuidString
         let token = Insecure.MD5.hash(data: Data((password + salt).utf8)).map { String(format: "%02x", $0) }.joined()
@@ -156,6 +159,7 @@ struct Server: Codable, Equatable {
 
     /// Subsonic has no way to change a cover, so this logs in to Navidrome's own API.
     func webToken() async throws -> String {
+        guard canSendPassword else { throw Failure.rejected("This needs an https address, because it sends your password.") }
         struct Login: Decodable { let token: String }
         var request = URLRequest(url: url.appending(path: "auth/login"), timeoutInterval: 10)
         request.httpMethod = "POST"

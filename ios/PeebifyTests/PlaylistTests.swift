@@ -596,6 +596,28 @@ final class PlaylistTests: XCTestCase {
         XCTAssertEqual(Playlists(file: file).all.map(\.name), ["Old"])
     }
 
+    func testUnreadablePlaylistsAreSetAside() throws {
+        let damaged = Data(#"{"all":[{"name":"Mine""#.utf8)
+        try damaged.write(to: file)
+        let before = Set(try FileManager.default.contentsOfDirectory(at: Storage.imports, includingPropertiesForKeys: nil))
+        let opened = Playlists(file: file)
+        let kept = Set(try FileManager.default.contentsOfDirectory(at: Storage.imports, includingPropertiesForKeys: nil)).subtracting(before)
+        defer { kept.forEach { try? FileManager.default.removeItem(at: $0) } }
+        XCTAssertNotNil(opened.problem)
+        opened.create("New")
+        XCTAssertEqual(try kept.map { try Data(contentsOf: $0) }, [damaged])
+        XCTAssertNil(Playlists(file: file).problem)
+    }
+
+    func testThePasswordIsNotSentOverPlainHTTP() async throws {
+        let open = Server(url: URL(string: "http://192.0.2.1")!, user: "me", password: "p")
+        do {
+            _ = try await open.webToken()
+            XCTFail("it was sent")
+        } catch Server.Failure.rejected {}
+        XCTAssertTrue(Server(url: URL(string: "https://192.0.2.1")!, user: "me", password: "p").canSendPassword)
+    }
+
     func testPhoneOnlyPlaylistsStayAndMatchLater() async throws {
         try await connect()
         playlists.create("Local", [track("import:x")])

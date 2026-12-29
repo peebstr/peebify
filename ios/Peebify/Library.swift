@@ -72,9 +72,10 @@ final class Library {
         if let data = try? Data(contentsOf: Storage.library), let saved = try? JSONDecoder().decode([Track].self, from: data) {
             remote = saved
         }
-        if let data = try? Data(contentsOf: Storage.edits), let saved = try? JSONDecoder().decode([String: Edit].self, from: data) {
-            edits = saved
-        }
+        let corrections = Storage.load([String: Edit].self, from: Storage.edits, name: "song corrections")
+        edits = corrections.value ?? [:]
+        let problems = [playlists.problem, corrections.problem].compactMap { $0 }
+        if !problems.isEmpty { (notice, playlists.problem) = (Notice(title: "Couldn't open a file", text: problems.joined(separator: "\n\n")), nil) }
         merge()
         if let data = try? Data(contentsOf: Storage.history), let saved = try? JSONDecoder().decode([Played].self, from: data) {
             history = saved
@@ -323,8 +324,7 @@ final class Library {
                 for song in songs { counts.songs[song.id] = song.plays }
                 counts.seen = songs.compactMap(\.played).max() ?? .distantPast
                 plays = counts
-                // This login needs the password itself, which plain HTTP would show to others on the network.
-                if server.url.scheme == "https", let artists = try? await server.latinArtists(), server == self.server { 
+                if server.canSendPassword, let artists = try? await server.latinArtists(), server == self.server { 
                     LatinSearch.learn(artists)
                     orders = [:]
                     revision += 1

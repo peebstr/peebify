@@ -70,7 +70,7 @@ I recommend [Navidrome](https://www.navidrome.org). It's what I use, and what Pe
 
 Use HTTPS, because iOS blocks plain HTTP to most addresses. If your server is on Tailscale, [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) gives you an HTTPS address, and the phone has to be connected to Tailscale to reach it.
 
-Playlist covers need Navidrome 0.61 or newer.
+Playlist covers need Navidrome 0.61 or newer, and an HTTPS address to change them.
 
 Other Subsonic servers may work, but aren't tested with each release. In a one-time test, [gonic](https://github.com/sentriz/gonic) 0.23 mostly worked, but it doesn't tell the bit depth or sample rate, doesn't list AIFF files, and can't take playlist covers.
 

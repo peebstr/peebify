@@ -38,7 +38,7 @@ You can turn fanart.tv and TheAudioDB off in Settings.
 
 Favorites sync with Navidrome. Songs you play for half their length, or four minutes, are added to your play counts there and to the history next to the queue. Anything you play or favorite while the server is off is sent later. If the server refuses one three times, Peebify gives up on it and tells you.
 
-Playlists sync with Navidrome, and you can change them while the server is off. They can have a description and a cover from your photos. Covers need Navidrome 0.61 or newer. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them.
+Playlists sync with Navidrome, and you can change them while the server is off. They can have a description and a cover from your photos. Covers need Navidrome 0.61 or newer. Changing one on the server also needs an https address, because Navidrome wants your password for it. Otherwise the new cover stays on the phone. A playlist can include songs that are only on the phone, but Navidrome gets the rest without them.
 
 If a playlist was changed on the phone and on the server, Peebify puts the changes together. When they clash, for example because songs were moved in both places or it got two different names, Peebify asks which version to keep. Both stay as they are until you choose.
 

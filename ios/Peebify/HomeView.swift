@@ -37,6 +37,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 8) {
                     TimelineView(.everyMinute) { Text(Self.greeting(at: $0.date)).font(.mono(.largeTitle, .bold)) }
+                    Text(library.counts).font(.mono(.footnote)).foregroundStyle(.secondary)
                     OfflineLine()
                 }
                 .padding(.horizontal)

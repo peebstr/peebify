@@ -17,6 +17,7 @@ final class Library {
     private(set) var server = Server.saved()
     private(set) var tracks: [Track] = []
     private(set) var albums: [Album] = []
+    private(set) var counts = ""
     private(set) var genres: [Genre] = []
     private(set) var isSyncing = false
     private(set) var isOnline = false
@@ -699,6 +700,8 @@ final class Library {
             tracks = merged.tracks
             albums = Album.group(tracks)
             albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
+            counts = [(Artist.all(in: albums).count, "artist"), (albums.count, "album"), (tracks.count, "song")]
+                .map { "\($0.formatted()) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " · ")
             byID = Dictionary(tracks.map { ($0.id, $0) }) { first, _ in first }
             for (copy, id) in unique.others where byID[copy.id] == nil { byID[copy.id] = byID[id] }
             genres = tracks.reduce(into: [String: Int]()) { counts, track in Set(track.genres ?? []).forEach { counts[$0, default: 0] += 1 } }

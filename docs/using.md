@@ -16,7 +16,7 @@ On iOS 27, say "play music in Peebify", and Siri resumes the last song, or shuff
 
 ## Library
 
-Home starts with your favorites and playlists. Below them are the albums you played and added last, a button that shuffles everything, and three mixes: most played, forgotten and never played. The mixes use Navidrome's play counts, so plays from other apps count too.
+Home starts with how many artists, albums and songs you have, on your server and this iPhone together, then your favorites and playlists. Below them are the albums you played and added last, a button that shuffles everything, and three mixes: most played, forgotten and never played. The mixes use Navidrome's play counts, so plays from other apps count too.
 
 Filters narrow the library by quality, genre, date added, and whether a song is on the phone. The phone button in the library shows only what plays without the server.
 

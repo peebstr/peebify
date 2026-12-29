@@ -137,25 +137,26 @@ struct LyricsView: View {
 
 private struct BreakDots: View {
     @Environment(Player.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let line: Lyrics.Line
     let isActive: Bool
+    private let softness = 0.5
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !isActive)) { _ in
-            LinearGradient(stops: [
-                .init(color: .white, location: filled), .init(color: .white.opacity(isActive ? 0.35 : 1), location: filled + 0.1),
-            ], startPoint: .leading, endPoint: .trailing)
-                .mask { HStack(spacing: 10) { ForEach(0..<3, id: \.self) { _ in Circle() } } }
-                .frame(width: 62, height: 14)
-                .padding(.vertical, 6)
+            LinearGradient(colors: [.white, .white.opacity(isActive ? 0.3 : 1)], startPoint: UnitPoint(x: filled, y: 0.5), endPoint: UnitPoint(x: filled + softness, y: 0.5))
+                .mask { HStack(spacing: 7) { ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 7).scaleEffect(breath) } } }
+                .frame(width: 37, height: 26, alignment: .leading)
         }
         .accessibilityElement()
         .accessibilityLabel("Instrumental break")
     }
 
+    private var breath: Double { isActive && !reduceMotion ? 1 + 0.1 * sin(player.time * .pi / 2) : 1 }
+
     private var filled: Double {
         guard isActive, let start = line.time, let end = line.end else { return 0 }
-        return min(max((player.time - start) / (end - start), 0), 1) * 1.1 - 0.1
+        return min(max((player.time - start) / (end - start), 0), 1) * (1 + softness) - softness
     }
 }
 

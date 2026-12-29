@@ -32,6 +32,8 @@ struct SettingsView: View {
     @Environment(Library.self) private var library
     @Environment(Soulseek.self) private var soulseek
     @Environment(Router.self) private var router
+    @State private var hasPaxsenix = Paxsenix.key != nil
+    @State private var hasFanart = Fanart.key != nil
     @AppStorage(Lyrics.onlineKey) private var onlineLyrics = true
     @AppStorage(ArtistInfo.onlineKey) private var onlineArtists = true
     @AppStorage(Player.showsHigherKey) private var showsHigher = false
@@ -63,9 +65,9 @@ struct SettingsView: View {
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
                     Toggle(isOn: $onlineLyrics) { label("Look up lyrics online", "quote.bubble") }.tint(.green)
-                    if onlineLyrics { key(Paxsenix.service) }
+                    if onlineLyrics { key(Paxsenix.service, $hasPaxsenix) }
                     Toggle(isOn: $onlineArtists) { label("Look up artists online", "person") }.tint(.green)
-                    if onlineArtists { key(Fanart.service) }
+                    if onlineArtists { key(Fanart.service, $hasFanart) }
                 } header: { header("Online lookups") } footer: {
                     Text("LRCLIB gets the title, artist, album and length of songs whose lyrics you open or that you download. With a Paxsenix key, Apple gets the title and artist, and Paxsenix gets the song's Apple Music id.\n\nYour server is asked about artists first. If it has no photo or biography, fanart.tv gets the artist's MusicBrainz id if you added a key, and TheAudioDB gets the id or the name.")
                 }
@@ -103,8 +105,8 @@ struct SettingsView: View {
 
     private func header(_ title: String) -> some View { Text(title).font(.mono(.footnote, .bold)) }
 
-    private func key(_ service: KeyService) -> some View {
-        NavigationLink { KeyView(service: service).blackPage() } label: { row("\(service.name) key", "key", service.key == nil ? "None" : "Saved") }
+    private func key(_ service: KeyService, _ hasKey: Binding<Bool>) -> some View {
+        NavigationLink { KeyView(service: service, hasKey: hasKey).blackPage() } label: { row("\(service.name) key", "key", hasKey.wrappedValue ? "Saved" : "None") }
     }
 
     private func row(_ title: String, _ icon: String, _ value: String) -> some View {

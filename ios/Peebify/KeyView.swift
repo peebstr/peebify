@@ -22,15 +22,10 @@ struct KeyService {
 
 struct KeyView: View {
     let service: KeyService
-    @State private var hasKey: Bool
+    @Binding var hasKey: Bool
     @State private var key = ""
     @State private var problem: String?
     @State private var isChecking = false
-
-    init(service: KeyService) {
-        self.service = service
-        _hasKey = State(initialValue: service.key != nil)
-    }
 
     var body: some View {
         Form {

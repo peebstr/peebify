@@ -300,7 +300,13 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(Lyrics(text: "[00:01.00] <00:01.00>Take  <00:01.50>off<00:02.00>").lines, [
             .init(time: 1, text: "Take off", words: [.init(time: 1, text: "Take "), .init(time: 1.5, text: "off")]),
         ])
-        XCTAssertNil(Lyrics(text: "[00:01.00][00:09.00]<00:01.00>Again").lines[1].words)
+        XCTAssertEqual(Lyrics(text: "[00:01.00][00:09.00]<00:01.00>Again <00:01.50>now").lines[1].words?.map(\.time), [9, 9.5])
+        XCTAssertEqual(Lyrics(text: "[00:05.00]<00:05.00>").lines, [.init(time: 5, text: "")])
+        for text in ["[00:01.00]v1: <00:01.00>Hel<00:01.50>lo <00:02.00>you", "[00:01.00]Hel<00:01.50>lo<00:02.00> you<00:03.00>"] {
+            XCTAssertEqual(Lyrics(text: text).lines, [
+                .init(time: 1, text: "Hello you", words: [.init(time: 1, text: "Hel"), .init(time: 1.5, text: "lo "), .init(time: 2, text: "you")]),
+            ])
+        }
     }
 
     func testReadsWordTimes() throws {
@@ -471,6 +477,10 @@ final class PeebifyTests: XCTestCase {
         """
         let text = try JSONDecoder.subsonic.decode(Server.Reply.self, from: Data(json.utf8)).body.lyricsList?.structuredLyrics?.first
         XCTAssertEqual(text?.asLyrics?.lines, [.init(time: 0.1, text: "a"), .init(time: 2.1, text: "b")])
+        let timed = #"{"kind":"main","synced":true,"offset":500,"line":[{"start":1000,"value":"Take  off"},{"start":3000,"value":"Both"}],"cueLine":[{"index":0,"value":"Take  off","cue":[{"start":1000,"value":"Take  "},{"start":1500,"value":"off"}]},{"index":1,"value":"Bo","cue":[{"start":3000,"value":"Bo"}]}]}"#
+        XCTAssertEqual(try JSONDecoder().decode(Server.Reply.Text.self, from: Data(timed.utf8)).asLyrics?.lines, [
+            .init(time: 0.5, text: "Take off", words: [.init(time: 0.5, text: "Take "), .init(time: 1, text: "off")]), .init(time: 2.5, text: "Both"),
+        ])
     }
 
     func testSpokenFiller() {

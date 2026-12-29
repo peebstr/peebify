@@ -206,7 +206,7 @@ struct Server: Codable, Equatable {
     }
 
     func lyrics(_ track: Track) async throws -> Lyrics? {
-        let found = try await call("getLyricsBySongId", ["id": track.id], timeout: 10).lyricsList?.structuredLyrics ?? []
+        let found = try await call("getLyricsBySongId", ["id": track.id, "enhanced": "true"], timeout: 10).lyricsList?.structuredLyrics?.filter { ($0.kind ?? "main") == "main" } ?? []
         return (found.first { $0.synced } ?? found.first)?.asLyrics
     }
 
@@ -269,9 +269,16 @@ struct Server: Codable, Equatable {
         struct LyricsList: Decodable { let structuredLyrics: [Text]? }
         struct Text: Decodable {
             struct Line: Decodable { let start: Double?; let value: String }
+            struct Cues: Decodable {
+                let index: Int
+                let value: String?
+                let cue: [Line]?
+            }
             let synced: Bool
             let offset: Double?
             let line: [Line]?
+            let cueLine: [Cues]?
+            let kind: String?
         }
         struct Credit: Decodable { let name: String }
         struct Song: Decodable {
@@ -292,8 +299,12 @@ struct Server: Codable, Equatable {
 extension Server.Reply.Text {
     var asLyrics: Lyrics? {
         guard let line, !line.isEmpty else { return nil }
-        return Lyrics(lines: line.map { row in
-            Lyrics.Line(time: synced ? max(0, ((row.start ?? 0) - (offset ?? 0)) / 1000) : nil, text: row.value)
+        func seconds(_ start: Double) -> Double { max(0, (start - (offset ?? 0)) / 1000) }
+        return Lyrics(lines: line.enumerated().map { place, row in
+            // Each singer can have cues of their own for part of a line.
+            let cues = synced ? cueLine?.first { $0.index == place && $0.value == row.value }?.cue ?? [] : []
+            let words = Lyrics.words(cues.map { (seconds($0.start ?? row.start ?? 0), $0.value) })
+            return Lyrics.Line(time: synced ? seconds(row.start ?? 0) : nil, text: words.isEmpty ? row.value : words.map(\.text).joined(), words: words.isEmpty ? nil : words)
         })
     }
 }

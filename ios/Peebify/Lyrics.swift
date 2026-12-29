@@ -29,11 +29,10 @@ struct Lyrics: Codable, Hashable {
             if let tag = row.firstMatch(of: #/^\[offset:\s*([+-]?\d+)\]/#.ignoresCase()) { offset = (Double(tag.1) ?? 0) / 1000 }
             guard let stamps = row.prefixMatch(of: #/(?:\[\d+:\d+(?:[.:]\d+)?\]\s*)+/#) else { continue }
             let rest = String(row[stamps.range.upperBound...])
-            let words = Self.words(rest), times = stamps.output.matches(of: #/\[(\d+):(\d+)(?:[.:](\d+))?\]/#)
-            let text = words.isEmpty ? rest.replacing(#/<\d+:\d+(?:[.:]\d+)?>\s*/#, with: "") : words.map(\.text).joined()
-            for stamp in times {
-                // Word times are only right for one of the places a repeated line is sung.
-                timed.append(Line(time: Self.seconds(stamp.1, stamp.2, stamp.3), text: text, words: words.isEmpty || times.count > 1 ? nil : words))
+            let times = stamps.output.matches(of: #/\[(\d+):(\d+)(?:[.:](\d+))?\]/#).map { Self.seconds($0.1, $0.2, $0.3) }
+            for time in times {
+                let words = Self.words(rest, from: times[0]).map { Word(time: $0.time + time - times[0], text: $0.text) }
+                timed.append(Line(time: time, text: words.isEmpty ? rest.replacing(#/<\d+:\d+(?:[.:]\d+)?>\s*/#, with: "") : words.map(\.text).joined(), words: words.isEmpty ? nil : words))
             }
         }
         if timed.isEmpty {
@@ -52,11 +51,20 @@ struct Lyrics: Codable, Hashable {
         (Double(minutes) ?? 0) * 60 + (Double(seconds) ?? 0) + (fraction.flatMap { Double("0.\($0)") } ?? 0)
     }
 
-    private static func words(_ text: String) -> [Word] {
-        guard text.hasPrefix("<") else { return [] }
-        var words = text.matches(of: #/<(\d+):(\d+)(?:[.:](\d+))?>([^<]*)/#).compactMap { match -> Word? in
-            let word = match.4.trimmingCharacters(in: .whitespaces)
-            return word.isEmpty ? nil : Word(time: seconds(match.1, match.2, match.3), text: word + (match.4.last?.isWhitespace == true ? " " : ""))
+    private static func words(_ text: String, from start: Double) -> [Word] {
+        let stamps = text.matches(of: #/<(\d+):(\d+)(?:[.:](\d+))?>([^<]*)/#)
+        guard let first = stamps.first else { return [] }
+        // Some files name the singer there.
+        let opening = text[..<first.range.lowerBound].replacing(#/^\s*v\d+:/#, with: "")
+        return words([(start, String(opening))] + stamps.map { (seconds($0.1, $0.2, $0.3), String($0.4)) })
+    }
+
+    static func words(_ parts: [(time: Double, text: String)]) -> [Word] {
+        var words: [Word] = []
+        for part in parts {
+            let text = part.text.trimmingCharacters(in: .whitespaces)
+            if part.text.first?.isWhitespace == true, let last = words.last, !last.text.hasSuffix(" ") { words[words.count - 1].text += " " }
+            if !text.isEmpty { words.append(Word(time: part.time, text: text + (part.text.last?.isWhitespace == true ? " " : ""))) }
         }
         if let last = words.indices.last { words[last].text = words[last].text.trimmingCharacters(in: .whitespaces) }
         return words
@@ -85,7 +93,9 @@ extension Lyrics {
         if let old, !again { return old }
 
         var own = file.flatMap(embedded)
-        if own?.isSynced != true, track.importedPath == nil, let found = try? await server?.lyrics(track), own == nil || found.isSynced {
+        // The copy on the server can have got better lyrics since the download.
+        if own?.isSynced != true || again && own?.hasWords != true, track.importedPath == nil, let found = try? await server?.lyrics(track),
+           own == nil || found.hasWords || found.isSynced && own?.isSynced != true {
             own = found
         }
         var result = own
@@ -95,6 +105,7 @@ extension Lyrics {
                 if let found = try await LRCLIB.lyrics(track), own == nil || found.isSynced { result = found }
             } catch {
                 if let own { return own }
+                if let found = await timed(nil, for: track) { return found }
                 throw error
             }
         }
@@ -122,7 +133,7 @@ extension Lyrics {
     private static func embedded(in file: URL) -> Lyrics? {
         guard let tags = FLACFile(url: file)?.tags else { return nil }
         let found = ["SYNCEDLYRICS", "LYRICS", "UNSYNCEDLYRICS"].compactMap { tags[$0] }.map(Lyrics.init(text:)).filter { !$0.lines.isEmpty }
-        return found.first(where: \.isSynced) ?? found.first
+        return found.first(where: \.hasWords) ?? found.first(where: \.isSynced) ?? found.first
     }
 }
 

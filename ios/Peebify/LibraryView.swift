@@ -329,10 +329,10 @@ struct SearchFound: Sendable {
     let albums: [Album]
     let artists: [Artist]
 
-    @concurrent static func find(_ text: String, tracks: [Track], albums: [Album]) async -> SearchFound {
+    @concurrent static func find(_ text: String, tracks: [Track], names: [String: Osu.Name] = [:], albums: [Album]) async -> SearchFound {
         let words = text.split(separator: " ")
         return SearchFound(
-            text: text, songs: Library.search(text, in: tracks),
+            text: text, songs: Library.search(text, in: tracks, names: names),
             albums: albums.filter { album in LatinSearch.finds(words, in: [album.title, album.artist]) },
             artists: Artist.all(in: albums, withEveryGuest: true).filter { artist in LatinSearch.finds(words, in: [artist.name]) }
         )
@@ -369,7 +369,7 @@ struct SearchView: View {
             }
             .task(id: SearchRequest(text: text, revision: library.revision)) {
                 guard !text.isBlank else { return }
-                let new = await SearchFound.find(text, tracks: library.tracks + library.osu, albums: library.albums)
+                let new = await SearchFound.find(text, tracks: library.tracks + library.osu, names: library.osuNames, albums: library.albums)
                 if !Task.isCancelled { found = new }
             }
             .onChange(of: player.index) { isTyping = false }

@@ -47,7 +47,7 @@ final class Library {
     let playlists = Playlists()
 
     private var remote: [Track] = []
-    @ObservationIgnored private var osuNames = (try? JSONDecoder().decode([String: Osu.Name].self, from: Data(contentsOf: Storage.osu))) ?? [:] {
+    @ObservationIgnored private(set) var osuNames = (try? JSONDecoder().decode([String: Osu.Name].self, from: Data(contentsOf: Storage.osu))) ?? [:] {
         didSet { try? JSONEncoder().encode(osuNames).write(to: Storage.osu, options: .atomic) }
     }
     private var known = Importer.saved()
@@ -653,13 +653,7 @@ final class Library {
         return nil
     }
 
-    func search(_ text: String) -> [Track] {
-        let all = tracks + osu, words = text.split(separator: " ")
-        let found = Self.search(text, in: all), ids = Set(found.map(\.id))
-        return found + all.filter { !ids.contains($0.id) && osuNames[$0.id]?.isTagged(words) == true }
-    }
-
-    nonisolated static func search(_ text: String, in tracks: [Track]) -> [Track] {
+    nonisolated static func search(_ text: String, in tracks: [Track], names: [String: Osu.Name] = [:]) -> [Track] {
         let text = text.trimmingCharacters(in: .whitespaces), words = text.split(separator: " ")
         guard !words.isEmpty else { return [] }
         let plain = LatinSearch.plain(text)
@@ -672,7 +666,7 @@ final class Library {
             return LatinSearch.finds(words, in: [track.title]) ? 2 : 3
         }
         let found = Dictionary(grouping: tracks.filter { $0.matches(words) }, by: place)
-        return (0...3).flatMap { found[$0] ?? [] }
+        return (0...3).flatMap { found[$0] ?? [] } + tracks.filter { names[$0.id]?.isTagged(words) == true && !$0.matches(words) }
     }
 
     func tracks(spoken: String) -> [Track] {

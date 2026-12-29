@@ -12,6 +12,10 @@ struct Lyrics: Codable, Hashable {
         var time: Double?
         var text: String
         var words: [Word]?
+        var end: Double?
+
+        var isSung: Bool { text.contains { $0.isLetter || $0.isNumber } }
+        var isBreak: Bool { !isSung && end != nil }
     }
 
     var lines: [Line]
@@ -32,7 +36,8 @@ struct Lyrics: Codable, Hashable {
             let times = stamps.output.matches(of: #/\[(\d+):(\d+)(?:[.:](\d+))?\]/#).map { Self.seconds($0.1, $0.2, $0.3) }
             for time in times {
                 let words = Self.words(rest, from: times[0]).map { Word(time: $0.time + time - times[0], text: $0.text) }
-                timed.append(Line(time: time, text: words.isEmpty ? rest.replacing(#/<\d+:\d+(?:[.:]\d+)?>\s*/#, with: "") : words.map(\.text).joined(), words: words.isEmpty ? nil : words))
+                let end = words.isEmpty ? nil : rest.firstMatch(of: #/<(\d+):(\d+)(?:[.:](\d+))?>\s*$/#).map { Self.seconds($0.1, $0.2, $0.3) + time - times[0] }
+                timed.append(Line(time: time, text: words.isEmpty ? rest.replacing(#/<\d+:\d+(?:[.:]\d+)?>\s*/#, with: "") : words.map(\.text).joined(), words: words.isEmpty ? nil : words, end: end))
             }
         }
         if timed.isEmpty {
@@ -42,7 +47,7 @@ struct Lyrics: Codable, Hashable {
         } else {
             // A positive offset means the lyrics show sooner.
             lines = timed.map { line in
-                Line(time: max(0, line.time! - offset), text: line.text, words: line.words?.map { Word(time: max(0, $0.time - offset), text: $0.text) })
+                Line(time: max(0, line.time! - offset), text: line.text, words: line.words?.map { Word(time: max(0, $0.time - offset), text: $0.text) }, end: line.end.map { max(0, $0 - offset) })
             }.sorted { $0.time! < $1.time! }
         }
     }
@@ -68,6 +73,28 @@ struct Lyrics: Codable, Hashable {
         }
         if let last = words.indices.last { words[last].text = words[last].text.trimmingCharacters(in: .whitespaces) }
         return words
+    }
+
+    /// With a line for each long stretch of music.
+    func withBreaks() -> Lyrics {
+        guard isSynced else { return self }
+        let shortest = 10.0
+        var result: [Line] = [], sungUntil = 0.0
+        for (place, line) in lines.enumerated() {
+            guard let time = line.time else { continue }
+            if line.isSung {
+                if result.last?.isBreak != true, place == 0 || lines[place - 1].isSung, time - sungUntil > shortest { result.append(Line(time: sungUntil, text: "", end: time)) }
+                result.append(line)
+                // shortcut: 5 seconds is a guess, so a break can start early or late. Measure the singing if that happens too often.
+                sungUntil = max(sungUntil, line.end ?? (line.words?.last?.time ?? time) + 5)
+            } else if result.last?.isBreak != true {
+                let next = lines[place...].first(where: \.isSung)?.time
+                result.append(next.map { $0 - time > shortest } == true ? Line(time: time, text: "", end: next) : line)
+            }
+        }
+        var copy = self
+        copy.lines = result
+        return copy
     }
 
     func index(at time: Double) -> Int? { lines.lastIndex { ($0.time ?? .infinity) <= time } }

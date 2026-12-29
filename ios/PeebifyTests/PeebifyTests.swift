@@ -298,15 +298,25 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(lyrics.index(at: 12), 1)
         XCTAssertEqual(lyrics.index(at: 500), 3)
         XCTAssertEqual(Lyrics(text: "[00:01.00] <00:01.00>Take  <00:01.50>off<00:02.00>").lines, [
-            .init(time: 1, text: "Take off", words: [.init(time: 1, text: "Take "), .init(time: 1.5, text: "off")]),
+            .init(time: 1, text: "Take off", words: [.init(time: 1, text: "Take "), .init(time: 1.5, text: "off")], end: 2),
         ])
         XCTAssertEqual(Lyrics(text: "[00:01.00][00:09.00]<00:01.00>Again <00:01.50>now").lines[1].words?.map(\.time), [9, 9.5])
         XCTAssertEqual(Lyrics(text: "[00:05.00]<00:05.00>").lines, [.init(time: 5, text: "")])
         for text in ["[00:01.00]v1: <00:01.00>Hel<00:01.50>lo <00:02.00>you", "[00:01.00]Hel<00:01.50>lo<00:02.00> you<00:03.00>"] {
-            XCTAssertEqual(Lyrics(text: text).lines, [
-                .init(time: 1, text: "Hello you", words: [.init(time: 1, text: "Hel"), .init(time: 1.5, text: "lo "), .init(time: 2, text: "you")]),
-            ])
+            let line = Lyrics(text: text).lines[0]
+            XCTAssertEqual(line.text, "Hello you")
+            XCTAssertEqual(line.words, [.init(time: 1, text: "Hel"), .init(time: 1.5, text: "lo "), .init(time: 2, text: "you")])
         }
+    }
+
+    func testShowsLongBreaks() {
+        func breaks(_ text: String) -> [[Double]] { Lyrics(text: text).withBreaks().lines.filter(\.isBreak).map { [$0.time!, $0.end!] } }
+        XCTAssertEqual(breaks("[00:12.00]One\n[00:26.00]Two\n[00:42.00]Three\n[02:00.00]"), [[0, 12], [31, 42]], "lines without an end get 5 seconds")
+        XCTAssertEqual(breaks("[00:01.00]<00:01.00>One<00:02.00>\n[00:13.00]Two"), [[2, 13]])
+        XCTAssertEqual(breaks("[00:01.00]One\n[00:03.00]\n[00:04.00]♪\n[00:20.00]Two\n[00:22.00]\n[00:30.00]Three"), [[3, 20]])
+        XCTAssertEqual(breaks("[00:00.00] ...\n[00:10.50]One"), [[0, 10.5]])
+        XCTAssertEqual(Lyrics(text: "[00:01.00]One\n[00:03.00]\n[00:06.00]Two").withBreaks(), Lyrics(text: "[00:01.00]One\n[00:03.00]\n[00:06.00]Two"))
+        XCTAssertEqual(Lyrics(text: "Plain\n\nwords").withBreaks(), Lyrics(text: "Plain\n\nwords"))
     }
 
     func testReadsWordTimes() throws {

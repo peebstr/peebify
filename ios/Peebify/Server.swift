@@ -272,6 +272,7 @@ struct Server: Codable, Equatable {
             struct Cues: Decodable {
                 let index: Int
                 let value: String?
+                let end: Double?
                 let cue: [Line]?
             }
             let synced: Bool
@@ -302,9 +303,11 @@ extension Server.Reply.Text {
         func seconds(_ start: Double) -> Double { max(0, (start - (offset ?? 0)) / 1000) }
         return Lyrics(lines: line.enumerated().map { place, row in
             // Each singer can have cues of their own for part of a line.
-            let cues = synced ? cueLine?.first { $0.index == place && $0.value == row.value }?.cue ?? [] : []
-            let words = Lyrics.words(cues.map { (seconds($0.start ?? row.start ?? 0), $0.value) })
-            return Lyrics.Line(time: synced ? seconds(row.start ?? 0) : nil, text: words.isEmpty ? row.value : words.map(\.text).joined(), words: words.isEmpty ? nil : words)
+            let cues = synced ? cueLine?.first { $0.index == place && $0.value == row.value } : nil
+            // Navidrome uses the next line's start when the file has no end.
+            let end = cues?.end.flatMap { end in line.dropFirst(place + 1).first?.start.flatMap { end < $0 ? seconds(end) : nil } }
+            let words = Lyrics.words((cues?.cue ?? []).map { (seconds($0.start ?? row.start ?? 0), $0.value) })
+            return Lyrics.Line(time: synced ? seconds(row.start ?? 0) : nil, text: words.isEmpty ? row.value : words.map(\.text).joined(), words: words.isEmpty ? nil : words, end: words.isEmpty ? nil : end)
         })
     }
 }

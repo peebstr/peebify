@@ -17,7 +17,7 @@ enum Paxsenix {
         struct Line: Decodable {
             let text: [Part]
             let backgroundText: [Part]?
-            let timestamp: Double?
+            let timestamp, endtime: Double?
         }
         let type: String?
         let content: [Line]?
@@ -34,7 +34,7 @@ enum Paxsenix {
                     if let end = words.indices.last { words[end].text += " " }
                     words += background
                 }
-                return Lyrics.Line(time: start / 1000, text: words.map(\.text).joined(), words: type == "Syllable" && !words.isEmpty ? words : nil)
+                return Lyrics.Line(time: start / 1000, text: words.map(\.text).joined(), words: type == "Syllable" && !words.isEmpty ? words : nil, end: line.endtime.map { $0 / 1000 })
             }
             return lines.isEmpty ? nil : Lyrics(lines: lines.sorted { $0.time! < $1.time! })
         }

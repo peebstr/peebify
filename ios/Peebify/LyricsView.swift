@@ -54,7 +54,10 @@ struct LyricsView: View {
                         if let time = line.time {
                             Button { lastTouch = .distantPast; player.seek(to: time) } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    SungText(line: line, isActive: position == active).font(.mono(.title2, .bold))
+                                    Group {
+                                        if line.isBreak { BreakDots(line: line, isActive: position == active) } else { SungText(line: line, isActive: position == active) }
+                                    }
+                                    .font(.mono(.title2, .bold))
                                     reading(position, .body)
                                 }
                                     .opacity(position == active ? 1 : 0.35)
@@ -115,6 +118,7 @@ struct LyricsView: View {
     }
 
     private func show(_ lyrics: Lyrics) async {
+        let lyrics = lyrics.withBreaks()
         let found = await Romanizer.lines(lyrics)
         guard !Task.isCancelled else { return }
         readings = found
@@ -128,6 +132,30 @@ struct LyricsView: View {
             if now != active { active = now }
             await SungText.pause(.milliseconds(150))
         }
+    }
+}
+
+private struct BreakDots: View {
+    @Environment(Player.self) private var player
+    let line: Lyrics.Line
+    let isActive: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !isActive)) { _ in
+            LinearGradient(stops: [
+                .init(color: .white, location: filled), .init(color: .white.opacity(isActive ? 0.35 : 1), location: filled + 0.1),
+            ], startPoint: .leading, endPoint: .trailing)
+                .mask { HStack(spacing: 10) { ForEach(0..<3, id: \.self) { _ in Circle() } } }
+                .frame(width: 62, height: 14)
+                .padding(.vertical, 6)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Instrumental break")
+    }
+
+    private var filled: Double {
+        guard isActive, let start = line.time, let end = line.end else { return 0 }
+        return min(max((player.time - start) / (end - start), 0), 1) * 1.1 - 0.1
     }
 }
 

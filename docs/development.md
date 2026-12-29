@@ -28,6 +28,6 @@ You can also run the workflow by hand and type a version. It has to be 0.x.x and
 ios/test.sh <simulator name> -only-testing:PeebifyTests
 ```
 
-The script needs a Mac with Apple silicon. It downloads Navidrome and runs two temporary servers for the tests that need one, with a proxy that can slow one down or cut it off. All of it is deleted afterwards. If you run the tests in Xcode, those tests are skipped.
+The script needs a Mac with Apple silicon. It downloads Navidrome and runs two temporary servers for the tests that need one, with a proxy that can slow one down or cut it off. All of it is deleted afterwards. Seven tests that wait on slow or lost connections are skipped, here and in releases, because they take too long. They're listed in the script, and deleting a line turns that test back on. If you run the tests in Xcode, those tests are skipped.
 
 The UI tests need a real server. They are skipped unless you set `TEST_RUNNER_PEEBIFY_SERVER`, `TEST_RUNNER_PEEBIFY_USER` and `TEST_RUNNER_PEEBIFY_PASSWORD`.

@@ -46,7 +46,7 @@ You can still change playlists and favorites, and your plays are still counted. 
 <p align="center"><img src="docs/images/screens.png" width="820" alt="Albums, an album, a playlist, and the menu you get by holding a song"></p>
 
 - Synced lyrics from the file, your server or [LRCLIB](https://lrclib.net). Tap a line to jump to it. Japanese, Korean, Chinese and most other scripts are also shown in Latin letters.
-- Artist photos and biographies from your server or [TheAudioDB](https://www.theaudiodb.com).
+- Artist photos and biographies from your server or [TheAudioDB](https://www.theaudiodb.com), and photos from [fanart.tv](https://fanart.tv) if you add a key.
 - Mixes of what you play most, haven't played in months, or never played.
 - Filters by quality, genre, date added and what's on the phone.
 - A queue you can reorder, with undo, that's still there after a restart.
@@ -77,7 +77,7 @@ Other Subsonic servers may work, but aren't tested with each release. In a one-t
 ## Limits
 
 - There is no CarPlay app, and no iPad or Mac version.
-- This is a personal project. I use it on my iPhone with about 150 songs. Browsing and searching 20,000 songs was quick in the iOS simulator on a Mac, but I haven't tried that on a phone.
+- This is a personal project. I use it on my iPhone with about 250 songs. Browsing and searching 20,000 songs was quick in the iOS simulator on a Mac, but I haven't tried that on a phone.
 - iOS doesn't tell apps the bit depth of the output, or how Bluetooth compresses the sound, so Peebify can't show either.
 
 ## License

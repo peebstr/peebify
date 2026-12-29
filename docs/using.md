@@ -8,7 +8,7 @@ If the connection drops, the song goes on from the same spot once the server ans
 
 iOS can't jump accurately in a FLAC file it streams. On Wi-Fi, Peebify downloads a FLAC song while it plays, then the next one. A jump waits until the whole file is there. The file is deleted when another song takes over. On mobile data, or with less than 1 GB free, a song is only downloaded when you jump in it. You can turn on "Load whole songs on mobile data" in Settings.
 
-In the player, swipe the cover to change songs, and tap the artist to open it. The top shows the playlist, album, artist, mix or genre you're playing from, and tapping it takes you there. It's empty when you play from Songs or Search.
+In the player, swipe the cover to change songs, and tap the artist to open it. The top shows the playlist, album, artist, mix or genre you're playing from, and tapping it takes you there. It's empty when you play from Songs or Search, with Shuffle all, or with Siri.
 
 Tap the quality under the seek bar to see the bit rate. If the song plays at a lower sample rate than its own, that shows too, such as `96 → 48 kHz`. A higher rate loses nothing, so it only shows if you turn on "Show all rate changes" in Settings.
 
@@ -26,7 +26,7 @@ An artist's page lists their albums by year and the songs they appear on. If a p
 
 1. Your server is asked first. Navidrome looks artists up on Deezer and other services, unless you turned that off there.
 2. If you added a [fanart.tv](https://fanart.tv) key in Settings, a missing photo comes from there. fanart.tv gets the key and the artist's MusicBrainz id.
-3. Whatever is still missing comes from [TheAudioDB](https://www.theaudiodb.com). It gets the MusicBrainz id, or the name if there's no id. By name it can mix up two artists.
+3. Whatever is still missing comes from [TheAudioDB](https://www.theaudiodb.com). It gets the MusicBrainz id, or the name if there's no id or nothing is found with it. By name it can mix up two artists.
 
 If your server only has a line or so of text, a longer biography from TheAudioDB is used. Saved artists are looked up again after 30 days.
 
@@ -40,7 +40,7 @@ Playlists sync with Navidrome, and you can change them while the server is off. 
 
 If a playlist was changed on the phone and on the server, Peebify puts the changes together. When they clash, for example because songs were moved in both places or it got two different names, Peebify asks which version to keep. Both stay as they are until you choose.
 
-If your server gets a new address, enter it under Change server in Settings. Peebify asks if it's the same server. If it is, changes that haven't been sent yet are kept.
+If your server gets a new address, tap Server in Settings, then Change server. Peebify asks if it's the same server. If it is, changes that haven't been sent yet are kept, but synced playlists the server doesn't have are removed.
 
 ## Downloads and storage
 
@@ -54,7 +54,7 @@ To import it, tap Import an export there and pick the same folder. Peebify adds 
 
 ## Search
 
-You can type Latin letters to find songs in other scripts: "haruka kanata" finds 遥か彼方. Spaces, accents and long vowels don't matter. Your iPhone works out titles like the romanized lyrics below, so an unusual reading can be missed. Artists are also found by the Latin sort name in your files' tags, if your server is Navidrome and its address starts with https.
+You can type Latin letters to find songs, albums, artists and playlists in other scripts: "haruka kanata" finds 遥か彼方. Spaces, accents and long vowels don't matter. Your iPhone works out titles like the romanized lyrics below, so an unusual reading can be missed. Artists are also found by the Latin sort name in your files' tags, if your server is Navidrome and its address starts with https.
 
 ## Lyrics
 

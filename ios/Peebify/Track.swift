@@ -19,6 +19,7 @@ struct Track: Codable, Hashable, Identifiable {
     var importedPath: String?
     var genres: [String]?
     var year: Int?
+    var artists: [String]?
 
     static func year(_ text: String?) -> Int? { text.flatMap { Int($0.prefix(4)) }.flatMap { $0 > 0 ? $0 : nil } }
 
@@ -63,6 +64,8 @@ struct Track: Codable, Hashable, Identifiable {
         return !albumArtist.isEmpty && artist.hasPrefix(albumArtist) && rest?.isLetter != true ? albumArtist : artist
     }
 
+    var credits: [String] { artists ?? [mainArtist] }
+
     static func kHz(_ hertz: Int) -> String { number(hertz) + " kHz" }
 
     static func number(_ hertz: Int) -> String {
@@ -97,6 +100,7 @@ struct Edit: Codable, Equatable {
 
     func applied(to track: Track) -> Track {
         var edited = track
+        if artist != track.artist { edited.artists = nil }
         (edited.title, edited.artist, edited.album) = (title, artist, album)
         edited.albumArtist = albumArtist.isEmpty ? artist : albumArtist
         (edited.disc, edited.number, edited.coverID) = (disc, number, coverID)
@@ -162,9 +166,14 @@ struct Artist: Identifiable {
     let albums: [Album]
     let songs: [Track]
 
-    static func all(in albums: [Album]) -> [Artist] {
-        let own = Dictionary(grouping: albums, by: \.artist)
-        let guests = Dictionary(grouping: albums.lazy.flatMap(\.tracks).filter { own[$0.mainArtist] == nil }, by: \.mainArtist)
+    static func all(in albums: [Album], withEveryGuest: Bool = false) -> [Artist] {
+        let own = Dictionary(grouping: albums, by: \.artist), tracks = albums.flatMap(\.tracks)
+        var guests: [String: [Track]] = [:]
+        for track in tracks { for name in Set(track.credits) where own[name] == nil { guests[name, default: []].append(track) } }
+        if !withEveryGuest {
+            let first = Set(tracks.compactMap(\.credits.first))
+            guests = guests.filter { first.contains($0.key) }
+        }
         return (own.map { Artist(name: $0, albums: $1, songs: []) } + guests.map { Artist(name: $0, albums: [], songs: $1) })
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

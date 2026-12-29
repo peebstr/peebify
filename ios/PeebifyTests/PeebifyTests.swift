@@ -25,13 +25,14 @@ final class PeebifyTests: XCTestCase {
     }
 
     func testReadsStreamInfoTagsAndPicture() throws {
-        let data = flac(rate: 96000, bits: 24, samples: 96000 * 90, tags: ["title=Gece", "ARTIST=A", "ARTIST=B"], picture: [1, 2, 3])
+        let data = flac(rate: 96000, bits: 24, samples: 96000 * 90, tags: ["title=Gece", "ARTIST=A", "ARTIST=B", "ARTISTS=A, Jr", "artists=B"], picture: [1, 2, 3])
         let file = try XCTUnwrap(FLACFile(data: data))
         XCTAssertEqual(file.sampleRate, 96000)
         XCTAssertEqual(file.bitDepth, 24)
         XCTAssertEqual(file.duration, 90)
         XCTAssertEqual(file.tags["TITLE"], "Gece")
         XCTAssertEqual(file.tags["ARTIST"], "A, B")
+        XCTAssertEqual(file.artists, ["A, Jr", "B"])
         XCTAssertEqual(file.picture, Data([1, 2, 3]))
     }
 
@@ -72,13 +73,14 @@ final class PeebifyTests: XCTestCase {
 
     func testDecodesANavidromeSong() throws {
         let json = """
-        {"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"x","title":"T","artist":"A","displayAlbumArtist":"AA",
+        {"subsonic-response":{"status":"ok","searchResult3":{"song":[{"id":"x","title":"T","artist":"A","artists":[{"id":"1","name":"Ode, Jr"},{"id":"2","name":"Rune"}],"displayAlbumArtist":"AA",
         "album":"B","albumId":"b","suffix":"flac","track":3,"duration":200,"bitDepth":24,"samplingRate":96000,"bitRate":2900,
         "coverArt":"mf-x","created":"2026-12-26T12:05:34.757123456+05:30"}]}}}
         """
         let song = try XCTUnwrap(JSONDecoder.subsonic.decode(Server.Reply.self, from: Data(json.utf8)).body.searchResult3?.song?.first)
         XCTAssertEqual(song.asTrack.quality, "FLAC · 24-bit · 96 kHz")
         XCTAssertEqual(song.asTrack.albumArtist, "AA")
+        XCTAssertEqual(song.asTrack.credits, ["Ode, Jr", "Rune"])
         XCTAssertEqual(song.asTrack.created, try Date("2026-12-26T06:35:34Z", strategy: .iso8601))
     }
 
@@ -922,6 +924,16 @@ final class PeebifyTests: XCTestCase {
         let artists = Artist.all(in: albums)
         XCTAssertEqual(artists.map(\.name), ["Guest", "Various Artists", "Zoe"])
         XCTAssertEqual(artists.map(\.details), ["Appears on 1 song", "1 album", "1 album"])
+
+        var both = made("5", "Zoe feat. Al", album: "Duets", by: "Zoe")
+        both.artists = ["Zoe", "Al"]
+        let more = albums + Album.group([both])
+        XCTAssertEqual(Artist.all(in: more).map(\.name), ["Guest", "Various Artists", "Zoe"], "guests would flood the list")
+        XCTAssertEqual(Artist.all(in: more, withEveryGuest: true).map(\.name), ["Al", "Guest", "Various Artists", "Zoe"])
+        var edit = Edit(both)
+        XCTAssertEqual(edit.applied(to: both).credits, ["Zoe", "Al"])
+        edit.artist = "Zoe"
+        XCTAssertEqual(edit.applied(to: both).credits, ["Zoe"])
     }
 
     @MainActor

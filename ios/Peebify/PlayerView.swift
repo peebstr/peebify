@@ -56,8 +56,6 @@ struct PlayerView: View {
 
     private var album: Album? { player.current.flatMap(library.album) }
 
-    private func openArtist() { if let track = player.current { router.open(track.mainArtist) } }
-
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -76,7 +74,7 @@ struct PlayerView: View {
                         if let album {
                             Section {
                                 Button("Go to album", systemImage: "square.stack") { router.open(album) }
-                                Button("Go to artist", systemImage: "person") { openArtist() }
+                                ArtistLink(names: player.current?.credits ?? []) { Label("Go to artist", systemImage: "person") }
                             }
                         }
                         Button("Look up lyrics again", systemImage: "arrow.clockwise") {
@@ -122,10 +120,10 @@ struct PlayerView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     SlidingText(text: player.current?.title ?? "").font(.mono(.title2, .bold))
-                    Button(action: openArtist, label: {
+                    ArtistLink(names: player.current?.credits ?? []) {
                         Text(player.current?.artist ?? "").font(.mono(.title3)).foregroundStyle(.white.opacity(0.65))
                             .frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(.rect)
-                    })
+                    }
                     .padding(.vertical, -11)
                     .allowsHitTesting(album != nil)
                     .accessibilityHint("Opens the artist")

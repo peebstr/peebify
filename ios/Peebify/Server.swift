@@ -55,7 +55,7 @@ struct Server: Codable, Equatable {
     func libraryVersion() async throws -> String? {
         guard let scan = try await call("getScanStatus", timeout: 6).scanStatus, scan.scanning != true, let last = scan.lastScan else { return nil }
         // Raise the number when tracks save something new, so the library loads again.
-        return "4 \(url) \(user) \(last) \(scan.count ?? 0)"
+        return "5 \(url) \(user) \(last) \(scan.count ?? 0)"
     }
 
     func allSongs() async throws -> [Reply.Song] {
@@ -273,6 +273,7 @@ struct Server: Codable, Equatable {
             let offset: Double?
             let line: [Line]?
         }
+        struct Credit: Decodable { let name: String }
         struct Song: Decodable {
             let id: String
             let title: String
@@ -282,6 +283,7 @@ struct Server: Codable, Equatable {
             let playCount: Int?
             let genre: String?
             let genres: [Genre]?
+            let artists: [Credit]?
             var plays: Plays? { playCount.flatMap { $0 > 0 ? Plays(count: $0, last: played) : nil } }
         }
     }
@@ -304,7 +306,7 @@ extension Server.Reply.Song {
             disc: discNumber ?? 1, number: track ?? 0, duration: Double(duration ?? 0), format: (suffix ?? "").uppercased(),
             bitDepth: bitDepth ?? 0, sampleRate: samplingRate ?? 0, bitRate: bitRate ?? 0,
             coverID: coverArt, created: created, genres: genres?.map(\.name) ?? Track.genres(genre),
-            year: year.flatMap { $0 > 0 ? $0 : nil }
+            year: year.flatMap { $0 > 0 ? $0 : nil }, artists: artists.flatMap { $0.isEmpty ? nil : $0.map(\.name) }
         )
     }
 }

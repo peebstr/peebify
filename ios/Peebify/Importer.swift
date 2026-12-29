@@ -41,7 +41,7 @@ enum Importer {
 
     /// Raise the number when tracks save something new, so every file is read again.
     struct Index: Codable {
-        static let current = 1
+        static let current = 2
         var version = Self.current
         var files: [String: Known]
     }
@@ -112,6 +112,7 @@ enum Importer {
         let tags = flac.tags
         track.title = tags["TITLE"] ?? track.title
         track.artist = tags["ARTIST"] ?? track.artist
+        track.artists = flac.artists.isEmpty ? nil : flac.artists
         track.album = tags["ALBUM"] ?? track.album
         track.albumArtist = tags["ALBUMARTIST"] ?? tags["ALBUM_ARTIST"] ?? ""
         track.number = tags["TRACKNUMBER"].flatMap { Int($0.prefix { $0.isNumber }) } ?? 0

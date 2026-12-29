@@ -117,7 +117,7 @@ final class Library {
 
     func music(by artist: String) -> (albums: [Album], guest: [Track]) {
         let own = albums.filter { $0.artist == artist }, ids = Set(own.map(\.id))
-        return (Album.newestFirst(own), tracks.filter { $0.mainArtist == artist && !ids.contains($0.albumID) })
+        return (Album.newestFirst(own), tracks.filter { !ids.contains($0.albumID) && $0.credits.contains(artist) })
     }
 
     func musicBrainzID(ofArtist name: String) -> String? {

@@ -233,7 +233,7 @@ private struct TrackMenu: ViewModifier {
         if let album = library.album(of: track) {
             Section {
                 if !isInAlbum { Button("Go to album", systemImage: "square.stack") { router.open(album) } }
-                Button("Go to artist", systemImage: "person") { router.open(track.mainArtist) }
+                ArtistLink(names: track.credits) { Label("Go to artist", systemImage: "person") }
             }
         }
         Section {

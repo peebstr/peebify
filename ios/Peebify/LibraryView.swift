@@ -284,6 +284,20 @@ struct AlbumView: View {
     }
 }
 
+struct ArtistLink<Title: View>: View {
+    @Environment(Router.self) private var router
+    let names: [String]
+    @ViewBuilder let title: Title
+
+    var body: some View {
+        if names.count > 1 {
+            Menu { ForEach(names, id: \.self) { name in Button(name) { router.open(name) } } } label: { title }.menuOrder(.fixed)
+        } else {
+            Button { if let name = names.first { router.open(name) } } label: { title }
+        }
+    }
+}
+
 private struct ArtistButton: View {
     @Environment(Router.self) private var router
     let name: String
@@ -316,7 +330,7 @@ struct SearchFound: Sendable {
         return SearchFound(
             text: text, songs: Library.search(text, in: tracks),
             albums: albums.filter { album in LatinSearch.finds(words, in: [album.title, album.artist]) },
-            artists: Artist.all(in: albums).filter { artist in LatinSearch.finds(words, in: [artist.name]) }
+            artists: Artist.all(in: albums, withEveryGuest: true).filter { artist in LatinSearch.finds(words, in: [artist.name]) }
         )
     }
 }

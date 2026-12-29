@@ -5,6 +5,7 @@ struct FLACFile {
     private(set) var bitDepth = 0
     private(set) var duration = 0.0
     private(set) var tags: [String: String] = [:]
+    private(set) var artists: [String] = []
     private(set) var picture: Data?
 
     init?(url: URL) {
@@ -53,6 +54,8 @@ struct FLACFile {
             let pair = String(decoding: bytes, as: UTF8.self).split(separator: "=", maxSplits: 1)
             guard pair.count == 2 else { continue }
             let key = pair[0].uppercased()
+            // Joined, "Tyler, The Creator" would look like two.
+            if key == "ARTISTS" { artists.append(String(pair[1])) }
             tags[key] = tags[key].map { "\($0), \(pair[1])" } ?? String(pair[1])
         }
     }

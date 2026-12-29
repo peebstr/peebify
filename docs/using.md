@@ -70,11 +70,13 @@ The words light up as they're sung if the lyrics have a time for each word. To a
 
 Streamed songs need a server that passes these times on, such as Navidrome 0.63 or later. If Peebify already saved other lyrics for the song, look them up again in the player's menu.
 
+When nobody sings for more than 10 seconds, three dots fill up until the next line. If the lyrics don't say when a line ends, Peebify guesses.
+
 For songs without word times, add a free [Paxsenix](https://api.paxsenix.org/dashboard) key in Settings: Peebify then finds the song on Apple Music and gets its lyrics through Paxsenix. Apple gets the title and artist, and Paxsenix gets the key and the song's Apple Music id. Many songs only have a time for each line. Lyrics are saved on the phone, so a song that had no word times isn't asked about again until you look its lyrics up again.
 
 **Paxsenix is unofficial and could stop working at any time.** Lyrics already saved would stay, and other songs would be highlighted line by line.
 
-Lyrics in another script, such as Japanese, Korean, Chinese, Russian, Greek or Hindi, have the same line in Latin letters underneath. Your iPhone works it out by itself, so it's there for every song, but a word with several readings can come out wrong. Chinese is always read as Mandarin. Arabic and Hebrew are left out, because they don't write most vowels. You can turn it off in the player's menu.
+Lyrics in another script, such as Japanese, Korean, Chinese, Russian, Greek or Hindi, have the same line in Latin letters underneath. It lights up word by word too when the lyrics do. Your iPhone works it out by itself, so it's there for every song, but a word with several readings can come out wrong. Chinese is always read as Mandarin. Arabic and Hebrew are left out, because they don't write most vowels. You can turn it off in the player's menu.
 
 ## Song details
 

@@ -11,7 +11,7 @@ struct LyricsView: View {
     @State private var active: Int?
     @State private var accepted = 0
     @AppStorage(Romanizer.key) private var romanizes = true
-    @State private var readings: [String?] = []
+    @State private var readings: [Lyrics.Line?] = []
     @State private var lastTouch = Date.distantPast
 
     var body: some View {
@@ -93,8 +93,8 @@ struct LyricsView: View {
     }
 
     @ViewBuilder private func reading(_ position: Int, _ style: Font.TextStyle) -> some View {
-        if romanizes, readings.indices.contains(position), let text = readings[position] {
-            Text(text).font(.mono(style)).opacity(0.75).accessibilityHidden(true)
+        if romanizes, readings.indices.contains(position), let line = readings[position] {
+            SungText(line: line, isActive: position == active).font(.mono(style)).opacity(0.75).accessibilityHidden(true)
         }
     }
 

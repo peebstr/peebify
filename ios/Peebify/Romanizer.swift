@@ -10,9 +10,24 @@ struct Romanizer {
     private let isJapanese: Bool
     private let cyrillic: String
 
-    @concurrent static func lines(_ lyrics: Lyrics) async -> [String?] {
+    @concurrent static func lines(_ lyrics: Lyrics) async -> [Lyrics.Line?] {
         let song = Romanizer(song: lyrics.lines.map(\.text).joined(separator: "\n"))
-        return lyrics.lines.map { song.line($0.text) }
+        return lyrics.lines.map { line in
+            song.line(line.text).map { reading in Lyrics.Line(text: reading, words: line.words.map { song.words($0, in: Array(reading)) }) }
+        }
+    }
+
+    /// Sounds change where syllables meet, so the reading of the whole line is cut up instead of reading each word.
+    /// shortcut: a word split between two times can be cut a letter or two off. Align the readings if that shows.
+    private func words(_ words: [Lyrics.Word], in reading: [Character]) -> [Lyrics.Word] {
+        var source = "", start = 0
+        return words.enumerated().map { place, word in
+            source += word.text
+            let read = line(source) ?? source.replacing(/\s+/, with: " ").trimmingCharacters(in: .whitespaces)
+            let end = place == words.count - 1 ? reading.count : min(max(read.count, start), reading.count)
+            defer { start = end }
+            return Lyrics.Word(time: word.time, text: String(reading[start..<end]))
+        }
     }
 
     init(song: String) {

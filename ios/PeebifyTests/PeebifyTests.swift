@@ -311,7 +311,8 @@ final class PeebifyTests: XCTestCase {
 
     func testShowsLongBreaks() {
         func breaks(_ text: String) -> [[Double]] { Lyrics(text: text).withBreaks().lines.filter(\.isBreak).map { [$0.time!, $0.end!] } }
-        XCTAssertEqual(breaks("[00:12.00]One\n[00:26.00]Two\n[00:42.00]Three\n[02:00.00]"), [[0, 12], [31, 42]], "lines without an end get 5 seconds")
+        XCTAssertEqual(breaks("[00:12.00]One\n[00:26.00]Two\n[00:42.00]Three\n[02:00.00]"), [[0, 12], [30, 42]], "lines without an end get 4 seconds")
+        XCTAssertEqual(breaks("[00:01.00]<00:01.00>One <00:03.00>two\n[00:16.00]Two"), [[5, 16]])
         XCTAssertEqual(breaks("[00:01.00]<00:01.00>One<00:02.00>\n[00:13.00]Two"), [[2, 13]])
         XCTAssertEqual(breaks("[00:01.00]One\n[00:03.00]\n[00:04.00]♪\n[00:20.00]Two\n[00:22.00]\n[00:30.00]Three"), [[3, 20]])
         XCTAssertEqual(breaks("[00:00.00] ...\n[00:10.50]One"), [[0, 10.5]])
@@ -367,7 +368,16 @@ final class PeebifyTests: XCTestCase {
             ("Rising Hope 届け!", "Rising Hope todoke!"), ("3人で「夢」を見ている。", "3 nin de 「yume」 o mite iru."), ("気づいたら続く", "kizuitara tsuzuku"),
         ] { XCTAssertEqual(Romanizer(song: "の").line(text), romaji) }
         let mixed = await Romanizer.lines(Lyrics(text: "夢\nOh yeah\n\n空へ\n사랑"))
-        XCTAssertEqual(mixed, ["yume", nil, nil, "sora e", "sarang"])
+        XCTAssertEqual(mixed.map { $0?.text }, ["yume", nil, nil, "sora e", "sarang"])
+        for (parts, latin) in [
+            (["비밀이", "야 ", "독", "립"], ["bimiri", "ya", " don", "gnip"]), (["Oh ", "my ", "사랑", "이"], ["Oh", " my", " sarang", "i"]),
+            (["今日", "は", "学校", "へ"], ["kyou", " wa", " gakkou", " e"]), (["월", "요", "일"], ["wor", "yo", "il"]),
+        ] {
+            let words = parts.enumerated().map { Lyrics.Word(time: Double($0), text: $1) }
+            let line = await Romanizer.lines(Lyrics(lines: [.init(time: 0, text: parts.joined(), words: words)]))[0]
+            XCTAssertEqual(line?.words?.map(\.text), latin)
+            XCTAssertEqual(line?.words?.map(\.time), words.map(\.time))
+        }
     }
 
     func testReadsOtherScripts() {

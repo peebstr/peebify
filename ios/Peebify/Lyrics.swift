@@ -85,8 +85,8 @@ struct Lyrics: Codable, Hashable {
             if line.isSung {
                 if result.last?.isBreak != true, place == 0 || lines[place - 1].isSung, time - sungUntil > shortest { result.append(Line(time: sungUntil, text: "", end: time)) }
                 result.append(line)
-                // shortcut: 5 seconds is a guess, so a break can start early or late. Measure the singing if that happens too often.
-                sungUntil = max(sungUntil, line.end ?? (line.words?.last?.time ?? time) + 5)
+                // shortcut: these seconds are a guess, so a break can start early or late. Measure the singing if that happens too often.
+                sungUntil = max(sungUntil, line.end ?? line.words?.last.map { $0.time + 2 } ?? time + 4)
             } else if result.last?.isBreak != true {
                 let next = lines[place...].first(where: \.isSung)?.time
                 result.append(next.map { $0 - time > shortest } == true ? Line(time: time, text: "", end: next) : line)

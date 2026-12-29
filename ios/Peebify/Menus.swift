@@ -1,11 +1,11 @@
 import SwiftUI
 
-enum Subject {
+enum Subject: Codable {
     case album(Album), artist(String), playlist(UUID), favorites, mix(Mix), genre(String)
 }
 
-private extension Library {
-    func tracks(of subject: Subject) -> [Track] {
+extension Library {
+    fileprivate func tracks(of subject: Subject) -> [Track] {
         switch subject {
         case .album(let album): return album.tracks
         case .artist(let name):
@@ -15,6 +15,17 @@ private extension Library {
         case .favorites: return favoriteTracks
         case .mix(let mix): return tracks(in: mix)
         case .genre(let name): return tracks(inGenre: name)
+        }
+    }
+
+    func page(of subject: Subject) -> (name: String, value: any Hashable)? {
+        switch subject {
+        case .album(let album): return album.tracks.lazy.compactMap(self.album).first.map { ($0.title, $0) }
+        case .artist(let name): return (name, name)
+        case .playlist(let id): return playlists[id].map { ($0.name, id) }
+        case .favorites: return ("Favorites", Shelf.favorites)
+        case .mix(let mix): return (mix.rawValue, mix)
+        case .genre(let name): return (name, Genre(name: name, count: 0))
         }
     }
 }
@@ -70,8 +81,8 @@ private struct SubjectItems: View {
         if !tracks.isEmpty {
             if shown == nil {
                 ControlGroup {
-                    Button("Play", systemImage: "play") { player.play(tracks) }
-                    Button("Shuffle", systemImage: "shuffle") { player.play(tracks, shuffled: true) }
+                    Button("Play", systemImage: "play") { player.play(tracks, from: subject) }
+                    Button("Shuffle", systemImage: "shuffle") { player.play(tracks, shuffled: true, from: subject) }
                     playNext(tracks)
                 }
                 .disabled(!tracks.contains(where: library.isPlayable))

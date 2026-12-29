@@ -175,7 +175,7 @@ struct Artist: Identifiable {
     }
 }
 
-struct Album: Identifiable, Hashable {
+struct Album: Identifiable, Hashable, Codable {
     let id: String
     let title: String
     let artist: String

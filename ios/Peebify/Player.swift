@@ -21,10 +21,11 @@ private final class ExtraTime {
 final class Player {
     enum Repeat: String, Codable { case off, all, one }
 
-    private struct SavedQueue: Codable, Sendable { let queue, ordered: [Track] }
+    private struct SavedQueue: Codable, Sendable { let queue, ordered: [Track]; let source: Subject? }
     private struct Place: Codable { let id: String; let index: Int; let time: Double; let isShuffled: Bool; let repeats: Repeat }
 
     private(set) var queue: [Track] = []
+    private(set) var source: Subject?
     private(set) var index = 0
     private(set) var isPlaying = false
     private(set) var isBuffering = false
@@ -103,7 +104,7 @@ final class Player {
         publishTrack()
     }
 
-    func play(_ tracks: [Track], at start: Int? = nil, shuffled: Bool = false, bySiri: Bool = false) {
+    func play(_ tracks: [Track], at start: Int? = nil, shuffled: Bool = false, from source: Subject? = nil, bySiri: Bool = false) {
         guard !tracks.isEmpty, start.map(tracks.indices.contains) ?? true else { return }
         let new = shuffled ? tracks.shuffled() : tracks
         guard let first = (shuffled ? nil : start) ?? new.firstIndex(where: library.isPlayable), library.isPlayable(new[first]) else {
@@ -111,7 +112,7 @@ final class Player {
             if bySiri { failure = problem } else { library.say(problem, isProblem: true) }
             return
         }
-        (queue, ordered, isShuffled) = (new, tracks, shuffled)
+        (queue, ordered, isShuffled, self.source) = (new, tracks, shuffled, source)
         library.toast = nil
         load(first)
         saveQueue()
@@ -297,7 +298,7 @@ final class Player {
     }
 
     private func saveQueue() {
-        let (saved, last) = (SavedQueue(queue: queue, ordered: ordered), saving)
+        let (saved, last) = (SavedQueue(queue: queue, ordered: ordered, source: source), saving)
         saving = Task {
             await last?.value
             do { try await Self.write(saved) } catch { failure = "Couldn't save the queue: \(error.localizedDescription)" }
@@ -320,7 +321,7 @@ final class Player {
         // The queue and the place are saved separately, so they can disagree.
         let isSame = saved.queue.indices.contains(place.index) && saved.queue[place.index].id == place.id
         guard let position = isSame ? place.index : saved.queue.firstIndex(where: { $0.id == place.id }) else { return }
-        (queue, ordered, index) = (saved.queue, saved.ordered, position)
+        (queue, ordered, index, source) = (saved.queue, saved.ordered, position, saved.source)
         (isShuffled, repeats, target) = (place.isShuffled, place.repeats, place.time)
     }
 

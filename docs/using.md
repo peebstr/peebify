@@ -8,7 +8,7 @@ If the connection drops, the song goes on from the same spot once the server ans
 
 iOS can't jump accurately in a FLAC file it streams. On Wi-Fi, Peebify downloads a FLAC song while it plays, then the next one. A jump waits until the whole file is there. The file is deleted when another song takes over. On mobile data, or with less than 1 GB free, a song is only downloaded when you jump in it. You can turn on "Load whole songs on mobile data" in Settings.
 
-In the player, swipe the cover to change songs, and tap the artist or album name to open it.
+In the player, swipe the cover to change songs, and tap the artist to open it. The top shows the playlist, album, artist, mix or genre you're playing from, and tapping it takes you there. It's empty when you play from Songs or Search.
 
 Tap the quality under the seek bar to see the bit rate. If the song plays at a lower sample rate than its own, that shows too, such as `96 → 48 kHz`. A higher rate loses nothing, so it only shows if you turn on "Show all rate changes" in Settings.
 

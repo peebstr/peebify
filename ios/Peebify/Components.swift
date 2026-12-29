@@ -276,6 +276,7 @@ struct Listed: Identifiable {
 struct TrackRows: View {
     @Environment(Player.self) private var player
     let tracks: [Track]
+    var subject: Subject?
     var range: Range<Int>?
     var usual: TrackRow.Usual?
     var besideIndex = false
@@ -283,7 +284,7 @@ struct TrackRows: View {
     var body: some View {
         let range = range ?? tracks.indices
         ForEach(Array(zip(range, tracks[range])), id: \.1.id) { position, track in
-            TrackButton(track: track, usual: usual) { player.play(tracks, at: position) }
+            TrackButton(track: track, usual: usual) { player.play(tracks, at: position, from: subject) }
         }
         .plainRow(besideIndex: besideIndex)
     }
@@ -338,11 +339,12 @@ struct PlayButtons: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     let tracks: [Track]
+    let subject: Subject
 
     var body: some View {
         HStack(spacing: 12) {
-            action("Play", "play.fill") { player.play(tracks) }
-            action("Shuffle", "shuffle") { player.play(tracks, shuffled: true) }
+            action("Play", "play.fill") { player.play(tracks, from: subject) }
+            action("Shuffle", "shuffle") { player.play(tracks, shuffled: true, from: subject) }
         }
         .disabled(!tracks.contains(where: library.isPlayable))
     }

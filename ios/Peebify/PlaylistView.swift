@@ -154,8 +154,8 @@ struct FavoritesView: View {
         let shown = library.filtered(library.favoriteTracks)
         List {
             if library.filter.isOn { FilterLine().buttonStyle(.plain).plainRow() }
-            if !shown.isEmpty { PlayButtons(tracks: shown).plainRow() }
-            TrackRows(tracks: shown)
+            if !shown.isEmpty { PlayButtons(tracks: shown, subject: .favorites).plainRow() }
+            TrackRows(tracks: shown, subject: .favorites)
         }
         .songList()
         .animation(.default, value: library.favorites.count)
@@ -205,7 +205,7 @@ struct PlaylistView: View {
                     if tracks.isEmpty {
                         Text("No songs yet. Hold a song and tap Add to playlist.").font(.mono(.footnote)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     } else {
-                        PlayButtons(tracks: tracks)
+                        PlayButtons(tracks: tracks, subject: .playlist(id))
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -213,7 +213,7 @@ struct PlaylistView: View {
                 if let clash = playlist.clash { ClashRow(playlist: playlist, clash: clash).plainRow() }
                 ForEach(Listed.all(tracks)) { row in
                     let removal = playlist.isReadOnly ? nil : Removal(title: "Remove from playlist") { remove([entries[row.position].index]) }
-                    TrackButton(track: row.track, removal: removal) { player.play(tracks, at: row.position) }
+                    TrackButton(track: row.track, removal: removal) { player.play(tracks, at: row.position, from: .playlist(id)) }
                         .swipeActions(edge: .trailing) {
                             // Rows with their own swipe actions lose the built-in delete.
                             if let removal, !selection.isOn { Button("Remove", systemImage: "minus.circle", role: .destructive, action: removal.action).tint(.red) }

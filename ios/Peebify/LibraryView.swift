@@ -217,8 +217,8 @@ struct GenreView: View {
     var body: some View {
         let tracks = library.tracks(inGenre: genre.name)
         List {
-            PlayButtons(tracks: tracks).plainRow()
-            TrackRows(tracks: tracks)
+            PlayButtons(tracks: tracks, subject: .genre(genre.name)).plainRow()
+            TrackRows(tracks: tracks, subject: .genre(genre.name))
         }
         .songList()
         .selecting(selection, from: tracks)
@@ -257,13 +257,13 @@ struct AlbumView: View {
                         .overlay(Capsule().strokeBorder(.white.opacity(0.3)))
                         .padding(.top, 4)
                 }
-                PlayButtons(tracks: album.tracks)
+                PlayButtons(tracks: album.tracks, subject: .album(album))
             }
             .frame(maxWidth: .infinity)
             .plainRow()
             ForEach(discs, id: \.self) { disc in
                 Section {
-                    TrackRows(tracks: album.tracks, range: disc, usual: .init(artist: album.artist, badge: typical.badge))
+                    TrackRows(tracks: album.tracks, subject: .album(album), range: disc, usual: .init(artist: album.artist, badge: typical.badge))
                 } header: {
                     if discs.count > 1 { Text("Disc \(album.tracks[disc.lowerBound].disc)").font(.mono(.footnote, .bold)) }
                 }

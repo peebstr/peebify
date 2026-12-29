@@ -372,6 +372,32 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double, 42)
         XCTAssertEqual(info[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
         XCTAssertFalse(player.isOn)
+        XCTAssertNil(player.source, "queues saved before 0.8.0 have none")
+    }
+
+    @MainActor func testRemembersWhatItPlaysFrom() async throws {
+        let queue = try? Data(contentsOf: Storage.queue), place = UserDefaults.standard.data(forKey: "place")
+        defer {
+            try? queue?.write(to: Storage.queue) ?? FileManager.default.removeItem(at: Storage.queue)
+            UserDefaults.standard.set(place, forKey: "place")
+        }
+        let name = "source-\(UUID().uuidString).wav", file = Storage.imports.appending(path: name)
+        try FileManager.default.copyItem(at: noise(rate: 44100), to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let library = Library(), player = Player(library: library), song = track("import:" + name, path: name)
+        player.play([song], from: .mix(.forgotten), bySiri: true)
+        player.toggle()
+        player.playLast([song])
+        XCTAssertEqual(player.source.flatMap(library.page)?.name, "Forgotten")
+        var restored: Player?
+        for _ in 0..<100 where restored?.queue.count != 2 {
+            try await Task.sleep(for: .milliseconds(50))
+            restored = Player(library: library)
+        }
+        XCTAssertEqual(restored?.source.flatMap(library.page)?.name, "Forgotten")
+        player.play([song], bySiri: true)
+        player.toggle()
+        XCTAssertNil(player.source)
     }
 
     func testSyncedLyricsBeatAnExactPlainMatch() {

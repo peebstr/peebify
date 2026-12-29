@@ -64,11 +64,12 @@ struct PlayerView: View {
                 HStack {
                     Button("Close", systemImage: "chevron.down") { dismiss() }.buttonStyle(.icon)
                     Spacer()
-                    Button { if let album { router.open(album) } } label: {
-                        Text(player.current?.album ?? "").font(.mono(.footnote, .bold)).lineLimit(1).frame(minHeight: 44).contentShape(.rect)
+                    if let page = player.source.flatMap(library.page) {
+                        Button { router.open(page.value) } label: {
+                            Text(page.name).font(.mono(.footnote, .bold)).lineLimit(1).frame(minHeight: 44).contentShape(.rect)
+                        }
+                        .accessibilityHint("Opens what you're playing from")
                     }
-                    .allowsHitTesting(album != nil)
-                    .accessibilityHint("Opens the album")
                     Spacer()
                     Menu {
                         Button("Add to playlist", systemImage: "text.badge.plus") { isAdding = true }

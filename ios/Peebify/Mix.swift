@@ -15,7 +15,7 @@ struct PlayCounts: Codable, Equatable {
     }
 }
 
-enum Mix: String, CaseIterable {
+enum Mix: String, Codable, CaseIterable {
     case mostPlayed = "Most played", forgotten = "Forgotten", neverPlayed = "Never played"
 
     var icon: String {
@@ -82,8 +82,8 @@ struct MixView: View {
     var body: some View {
         List {
             if let tracks, !tracks.isEmpty {
-                PlayButtons(tracks: tracks).plainRow()
-                TrackRows(tracks: tracks)
+                PlayButtons(tracks: tracks, subject: .mix(mix)).plainRow()
+                TrackRows(tracks: tracks, subject: .mix(mix))
             }
         }
         .songList()

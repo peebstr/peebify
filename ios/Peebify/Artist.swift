@@ -126,11 +126,11 @@ struct ArtistView: View {
         let tracks = albums.flatMap(\.tracks) + guest
         List {
             if let info { about(info).plainRow() }
-            PlayButtons(tracks: tracks).plainRow()
+            PlayButtons(tracks: tracks, subject: .artist(name)).plainRow()
             if !albums.isEmpty { AlbumGrid(albums: albums, showsYear: true).padding(.vertical, 8).plainRow() }
             if !guest.isEmpty {
                 Text("Appears on").sectionTitle().plainRow()
-                TrackRows(tracks: guest)
+                TrackRows(tracks: guest, subject: .artist(name))
             }
         }
         .songList()

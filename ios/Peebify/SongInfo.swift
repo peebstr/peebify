@@ -32,6 +32,7 @@ struct SongInfo: View {
                 }
                 Section {
                     row("Album", track.album)
+                    row("From", track.source)
                     row("Year", track.year.map(String.init))
                     row("Length", track.duration > 0 ? Track.clock(track.duration) : nil)
                 }

@@ -20,6 +20,7 @@ struct Track: Codable, Hashable, Identifiable {
     var genres: [String]?
     var year: Int?
     var artists: [String]?
+    var source: String?
 
     static func year(_ text: String?) -> Int? { text.flatMap { Int($0.prefix(4)) }.flatMap { $0 > 0 ? $0 : nil } }
 
@@ -57,7 +58,7 @@ struct Track: Codable, Hashable, Identifiable {
         return "\(bitDepth)/\(Self.number(sampleRate))"
     }
 
-    func matches(_ words: [Substring]) -> Bool { LatinSearch.finds(words, in: [title, artist, album, albumArtist]) }
+    func matches(_ words: [Substring]) -> Bool { LatinSearch.finds(words, in: [title, artist, album, albumArtist, source ?? ""]) }
 
     var mainArtist: String {
         let rest = artist.dropFirst(albumArtist.count).first

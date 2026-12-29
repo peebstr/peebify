@@ -698,16 +698,20 @@ final class Library {
     }
 
     private func learnOsuNames(from server: Server) async {
-        var names = osuNames, missed = 0
-        for track in remote where track.genres == [Osu.genre] && track.albumArtist != Osu.various && names[track.id] == nil {
-            guard Osu.showsOriginals else { break }
-            guard server == self.server, let name = try? await server.osuName(track.id) else {
+        var names = osuNames
+        let songs = remote.filter { $0.genres == [Osu.genre] && $0.albumArtist != Osu.various }
+        for isKnown in [false, true] {
+            var missed = 0
+            for track in songs where (names[track.id] != nil) == isKnown && names[track.id]?.source == nil {
+                guard Osu.showsOriginals, server == self.server else { break }
+                if let name = try? await server.osuName(track.id), name != names[track.id] {
+                    names[track.id] = name
+                    continue
+                }
                 missed += 1
-                // Without the plugin, none has one.
-                if missed == 20, names.isEmpty { return }
-                continue
+                // Without the plugin no song has a name, and before 1.1 none has a source.
+                if missed == 20, names.values.allSatisfy({ isKnown && $0.source == nil }) { break }
             }
-            names[track.id] = name
         }
         guard server == self.server, names != osuNames else { return }
         osuNames = names

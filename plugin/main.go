@@ -34,9 +34,17 @@ func getLyrics() int32 {
 	}
 	out := response{Lyrics: []lyrics{}}
 	if in.Track.Path != "" {
-		if artist, title := names(fmt.Sprintf("/libraries/%d/%s", in.Track.LibraryID, in.Track.Path)); title != "" {
+		if artist, title, source := names(fmt.Sprintf("/libraries/%d/%s", in.Track.LibraryID, in.Track.Path)); title != "" {
 			// Navidrome drops lyrics without a line, so there is an empty one.
-			out.Lyrics = append(out.Lyrics, lyrics{fmt.Sprintf("[ar:%s]\n[ti:%s]\n[00:00.00]\n", artist, title)})
+			reply := func(artist, title string) {
+				out.Lyrics = append(out.Lyrics, lyrics{fmt.Sprintf("[ar:%s]\n[ti:%s]\n[00:00.00]\n", artist, title)})
+			}
+			reply(artist, title)
+			// Navidrome fills an empty title with the file's own.
+			if source == "" {
+				source = "-"
+			}
+			reply("source", source)
 		}
 	}
 	if err := pdk.OutputJSON(out); err != nil {

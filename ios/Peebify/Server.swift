@@ -55,16 +55,17 @@ struct Server: Codable, Equatable {
     func libraryVersion() async throws -> String? {
         guard let scan = try await call("getScanStatus", timeout: 6).scanStatus, scan.scanning != true, let last = scan.lastScan else { return nil }
         // Raise the number when tracks save something new, so the library loads again.
-        return "5 \(url) \(user) \(last) \(scan.count ?? 0)"
+        return "6 \(url) \(user) \(last) \(scan.count ?? 0)"
     }
 
     func libraries() async throws -> [Reply.Library] { try await call("getMusicFolders", timeout: 10).musicFolders?.musicFolder ?? [] }
 
     /// What Peebify's Navidrome plugin says about an osu! song.
     func osuName(_ id: String) async throws -> Osu.Name? {
-        let found = try await call("getLyricsBySongId", ["id": id], timeout: 10).lyricsList?.structuredLyrics?.first
-        guard let found, found.isBlank, let artist = found.displayArtist, let title = found.displayTitle, !title.isBlank, artist != Osu.various else { return nil }
-        return Osu.Name(artist: artist, title: title)
+        let replies = try await call("getLyricsBySongId", ["id": id], timeout: 10).lyricsList?.structuredLyrics ?? []
+        guard let found = replies.first, found.isBlank, let artist = found.displayArtist, let title = found.displayTitle, !title.isBlank, artist != Osu.various else { return nil }
+        let source = replies.dropFirst().first { $0.isBlank && $0.displayArtist == "source" }?.displayTitle
+        return Osu.Name(artist: artist, title: title, source: source == "-" ? "" : source)
     }
 
     func allSongs(in library: Int? = nil) async throws -> [Reply.Song] {

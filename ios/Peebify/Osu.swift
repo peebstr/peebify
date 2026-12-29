@@ -3,7 +3,11 @@ import SwiftUI
 /// osu! keeps a song's name in its folder, "1053509 ViViD - HIKARI (TV Size) [no video]". The file is often just "audio.mp3", without tags.
 enum Osu {
     /// In Latin letters in the folder. The plugin knows the original.
-    struct Name: Codable, Equatable { let artist, title: String }
+    struct Name: Codable, Equatable {
+        let artist, title: String
+        /// The anime or game. Empty if the map has none, nil if the plugin is too old to say.
+        var source: String?
+    }
 
     static let genre = "osu!"
     static let libraryKey = "osuLibrary"
@@ -57,6 +61,7 @@ enum Osu {
         tracks.map { track in
             guard track.genres == [genre], let name = names[track.id] else { return track }
             var named = track
+            named.source = name.source.flatMap { $0.isEmpty ? nil : $0 }
             (named.artist, named.title, named.artists) = originals ? (name.artist, name.title, nil) : (track.albumArtist ?? track.artist, track.album, nil)
             return named
         }
@@ -96,7 +101,7 @@ struct OsuView: View {
                     if chosen != nil, lacksNames {
                         Label("Navidrome isn't sending the folders' names, so some songs have none. In Navidrome, open Players, then Peebify, and turn on Report Real Path. Then pull down on Home to load the songs again.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
-                    Text("Plays the songs of your osu! maps, if your server has osu!'s Songs folder as a library of its own. Don't pick the one with your other music.\n\nTheir own playlist keeps them out of your albums, artists and mixes. Search still finds them.\n\nOriginal names, such as Japanese ones, need Peebify's Navidrome plugin. When this is off, Peebify doesn't ask for them and shows the names in Latin letters.")
+                    Text("Plays the songs of your osu! maps, if your server has osu!'s Songs folder as a library of its own. Don't pick the one with your other music.\n\nTheir own playlist keeps them out of your albums, artists and mixes. Search still finds them.\n\nOriginal names, such as Japanese ones, need Peebify's Navidrome plugin. It also says which anime or game a song is from, so you can search for that. When this is off, Peebify asks for neither and shows the names in Latin letters.")
                 }
             }
             .listRowBackground(Color.white.opacity(0.08))

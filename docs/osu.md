@@ -46,11 +46,15 @@ Folder names are in Latin letters. To see 光 instead of HIKARI, add the plugin 
    ```
 
 3. In the web interface, open Plugins, then Peebify osu! names. Select your osu! library and enable the plugin. It doesn't need write access.
-4. Pull down on Home in Peebify. It asks for each song's name once and remembers it.
+4. Pull down on Home in Peebify. It asks about each song once and remembers it.
+
+To update the plugin, replace the file, restart Navidrome and enable it again. Navidrome turns a plugin off when its file changes.
 
 It's a lyrics plugin because that's the only kind Navidrome asks about a single song. It sends the names with an empty line of lyrics, which Peebify doesn't show. Other apps may show an empty lyrics page for these songs.
 
-Search finds a song by both names. To go back to Latin letters, turn off "Original names" under osu! maps in Settings. Peebify then stops asking for them.
+The plugin also says which anime or game a song is from, if the map does. Song info shows it, and Search finds it: "naruto" lists the songs from ナルト. Maps often have only the Japanese name of an anime, so its English name may find nothing.
+
+Search finds a song by both names. To go back to Latin letters, turn off "Original names" under osu! maps in Settings. Peebify then stops asking the plugin.
 
 ## Check the plugin
 

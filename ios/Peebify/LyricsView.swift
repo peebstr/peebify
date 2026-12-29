@@ -164,24 +164,26 @@ private struct SungText: View {
     @Environment(Player.self) private var player
     let line: Lyrics.Line
     let isActive: Bool
-    @State private var sung: [Bool] = []
+    @State private var light: [Double] = []
 
     var body: some View {
-        text.contentTransition(.interpolate).animation(.easeOut(duration: 0.2), value: sung).task(id: isActive) {
-            guard isActive, let words = line.words else { return sung = [] }
+        // Fades by hand, because iOS drops detailed kanji for a moment when it animates the text.
+        text.contentTransition(.identity).task(id: isActive) {
+            guard isActive, let words = line.words else { return light = [] }
+            light = words.map { _ in 1 }
             while !Task.isCancelled {
-                let time = player.time + 0.05, now = words.map { $0.time <= time }
-                if now != sung { sung = now }
-                await Self.pause(.milliseconds(50))
+                let time = player.time + 0.05, now = zip(words, light).map { $0.time <= time ? min(1, $1 + 0.11) : max(0.35, $1 - 0.11) }
+                if now != light { light = now }
+                await Self.pause(.milliseconds(33))
             }
         }
     }
 
     private var text: Text {
-        guard isActive, let words = line.words, sung.count == words.count else { return Text(line.text.isEmpty ? "♪" : line.text) }
-        return Text(zip(words, sung).reduce(into: AttributedString()) { result, word in
+        guard isActive, let words = line.words, light.count == words.count else { return Text(line.text.isEmpty ? "♪" : line.text) }
+        return Text(zip(words, light).reduce(into: AttributedString()) { result, word in
             var part = AttributedString(word.0.text)
-            part.foregroundColor = .white.opacity(word.1 ? 1 : 0.35)
+            part.foregroundColor = .white.opacity(word.1)
             result += part
         })
     }

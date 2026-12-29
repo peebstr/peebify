@@ -317,6 +317,7 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(breaks("[00:01.00]One\n[00:03.00]\n[00:04.00]♪\n[00:20.00]Two\n[00:22.00]\n[00:30.00]Three"), [[3, 20]])
         XCTAssertEqual(breaks("[00:00.00] ...\n[00:10.50]One"), [[0, 10.5]])
         XCTAssertEqual(Lyrics(text: "[00:01.00]One\n[00:03.00]\n[00:06.00]Two").withBreaks(), Lyrics(text: "[00:01.00]One\n[00:03.00]\n[00:06.00]Two"))
+        XCTAssertEqual(Lyrics(text: "[00:01.00]One\n[00:04.00]\n[00:04.10]Two\n[00:06.00]\n[00:20.00]Three").withBreaks().lines.map(\.text), ["One", "Two", "", "Three"])
         XCTAssertEqual(Lyrics(text: "Plain\n\nwords").withBreaks(), Lyrics(text: "Plain\n\nwords"))
     }
 

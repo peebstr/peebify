@@ -89,6 +89,8 @@ struct Lyrics: Codable, Hashable {
                 sungUntil = max(sungUntil, line.end ?? line.words?.last.map { $0.time + 2 } ?? time + 4)
             } else if result.last?.isBreak != true {
                 let next = lines[place...].first(where: \.isSung)?.time
+                // Some files end every line with an empty one.
+                if let next, next - time < 3 { continue }
                 result.append(next.map { $0 - time > shortest } == true ? Line(time: time, text: "", end: next) : line)
             }
         }

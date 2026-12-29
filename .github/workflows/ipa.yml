@@ -16,7 +16,17 @@ permissions:
 concurrency: ipa
 
 jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: plugin/build.sh --check
+
   release:
+    needs: plugin
     if: github.ref == 'refs/heads/main'
     runs-on: xcode-27
     timeout-minutes: 60

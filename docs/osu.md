@@ -51,3 +51,16 @@ Folder names are in Latin letters. To see 光 instead of HIKARI, add the plugin 
 It's a lyrics plugin because that's the only kind Navidrome asks about a single song. It sends the names with an empty line of lyrics, which Peebify doesn't show. Other apps may show an empty lyrics page for these songs.
 
 Search finds a song by both names. To go back to Latin letters, turn off "Original names" under osu! maps in Settings. Peebify then stops asking for them.
+
+## Check the plugin
+
+The [source](../plugin) is two short Go files, `main.go` and `names.go`. To check that the plugin you downloaded was built from it, get the source of the same release and run the check on your file:
+
+```sh
+git clone --branch v0.10.0 https://github.com/peebstr/peebify
+peebify/plugin/build.sh --check ~/Downloads/peebify-osu.ndp
+```
+
+Use the version you downloaded in place of `v0.10.0`. The script builds the plugin from the source and compares the result to your file, byte for byte. At the end it says whether they match. It needs a Mac with Apple silicon, or x86-64 Linux with `curl`, `shasum` and `unzip`. It downloads the compilers from their official sites, checks them against the checksums in the script, and deletes them afterwards.
+
+GitHub does the same check before each release. You can see it in the `plugin` job of the [release runs](https://github.com/peebstr/peebify/actions/workflows/ipa.yml).

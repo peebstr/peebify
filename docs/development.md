@@ -14,7 +14,9 @@ The result is `ios/build/Peebify.ipa`. To read a crash report, you also need `Pe
 
 ## Build the Navidrome plugin
 
-The plugin for [osu! songs](osu.md) is in `plugin/`. The built file, `peebify-osu.ndp`, is in the repo, and releases include it as it is. After changing the plugin, raise the version in `manifest.json` and run `plugin/build.sh`. It needs Go, TinyGo and Binaryen.
+The plugin for [osu! songs](osu.md) is in `plugin/`. The built file, `peebify-osu.ndp`, is in the repo, and releases include it as it is. After changing the plugin, raise the version in `manifest.json` and run `plugin/build.sh`. It works on a Mac with Apple silicon and on x86-64 Linux, and downloads the exact versions of Go, TinyGo and Binaryen it needs, about 240 MB on a Mac and 380 MB on Linux. They're deleted afterwards.
+
+Every release first builds the plugin again from the source and compares it to the file in the repo. If they differ, nothing is published. [You can check it yourself](osu.md#check-the-plugin) too.
 
 Pushing a change in `ios/` to `main` runs the tests, builds the IPA and publishes it as a release. If a test fails, nothing is published. Put `[skip ci]` in the last commit message to push without a release.
 

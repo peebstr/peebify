@@ -653,7 +653,11 @@ final class Library {
         return nil
     }
 
-    func search(_ text: String) -> [Track] { Self.search(text, in: tracks + osu) }
+    func search(_ text: String) -> [Track] {
+        let all = tracks + osu, words = text.split(separator: " ")
+        let found = Self.search(text, in: all), ids = Set(found.map(\.id))
+        return found + all.filter { !ids.contains($0.id) && osuNames[$0.id]?.isTagged(words) == true }
+    }
 
     nonisolated static func search(_ text: String, in tracks: [Track]) -> [Track] {
         let text = text.trimmingCharacters(in: .whitespaces), words = text.split(separator: " ")
@@ -675,8 +679,8 @@ final class Library {
         let words = Self.meaningful(spoken)
         guard !words.isEmpty else { return tracks }
         if ["favorites", "favourites", "favorite", "favourite"].contains(words.lowercased()), !favorites.isEmpty { return favoriteTracks }
-        let found = search(spoken)
-        let matches = Album.group(found.isEmpty ? search(words) : found).flatMap(\.tracks)
+        let found = Self.search(spoken, in: tracks + osu)
+        let matches = Album.group(found.isEmpty ? Self.search(words, in: tracks + osu) : found).flatMap(\.tracks)
         let isTitle = { (track: Track) in track.title.localizedStandardCompare(words) == .orderedSame }
         return matches.filter(isTitle) + matches.filter { !isTitle($0) }
     }
@@ -702,15 +706,15 @@ final class Library {
         let songs = remote.filter { $0.genres == [Osu.genre] && $0.albumArtist != Osu.various }
         for isKnown in [false, true] {
             var missed = 0
-            for track in songs where (names[track.id] != nil) == isKnown && names[track.id]?.source == nil {
+            for track in songs where (names[track.id] != nil) == isKnown && names[track.id]?.tags == nil {
                 guard Osu.showsOriginals, server == self.server else { break }
                 if let name = try? await server.osuName(track.id), name != names[track.id] {
                     names[track.id] = name
                     continue
                 }
                 missed += 1
-                // Without the plugin no song has a name, and before 1.1 none has a source.
-                if missed == 20, names.values.allSatisfy({ isKnown && $0.source == nil }) { break }
+                // Without the plugin no song has a name, and before 1.2 none has tags.
+                if missed == 20, names.values.allSatisfy({ isKnown && $0.tags == nil }) { break }
             }
         }
         guard server == self.server, names != osuNames else { return }

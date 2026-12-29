@@ -64,8 +64,11 @@ struct Server: Codable, Equatable {
     func osuName(_ id: String) async throws -> Osu.Name? {
         let replies = try await call("getLyricsBySongId", ["id": id], timeout: 10).lyricsList?.structuredLyrics ?? []
         guard let found = replies.first, found.isBlank, let artist = found.displayArtist, let title = found.displayTitle, !title.isBlank, artist != Osu.various else { return nil }
-        let source = replies.dropFirst().first { $0.isBlank && $0.displayArtist == "source" }?.displayTitle
-        return Osu.Name(artist: artist, title: title, source: source == "-" ? "" : source)
+        func more(_ field: String) -> String? {
+            let text = replies.dropFirst().first { $0.isBlank && $0.displayArtist == field }?.displayTitle
+            return text == "-" ? "" : text
+        }
+        return Osu.Name(artist: artist, title: title, source: more("source"), tags: more("tags"))
     }
 
     func allSongs(in library: Int? = nil) async throws -> [Reply.Song] {

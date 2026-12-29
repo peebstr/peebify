@@ -7,6 +7,14 @@ enum Osu {
         let artist, title: String
         /// The anime or game. Empty if the map has none, nil if the plugin is too old to say.
         var source: String?
+        /// Words the mapper added, often with the English name of a Japanese anime, but also other mappers' names.
+        var tags: String?
+
+        func isTagged(_ words: [Substring]) -> Bool {
+            guard let tags, !tags.isEmpty, !words.isEmpty else { return false }
+            let line = " \(tags) \(title) \(artist)"
+            return words.allSatisfy { line.range(of: " \($0)", options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil }
+        }
     }
 
     static let genre = "osu!"

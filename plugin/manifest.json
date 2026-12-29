@@ -1,8 +1,8 @@
 {
   "name": "Peebify osu! names",
   "author": "peebstr",
-  "version": "1.1.0",
-  "description": "Tells Peebify the original artist and title of osu! songs, and the anime or game they're from, from the .osu file next to them. It only reads files.",
+  "version": "1.2.0",
+  "description": "Tells Peebify the original artist and title of osu! songs, the anime or game they're from and their tags, from the .osu file next to them. It only reads files.",
   "website": "https://github.com/peebstr/peebify/blob/main/docs/osu.md",
   "permissions": {
     "library": {

@@ -52,7 +52,7 @@ To update the plugin, replace the file, restart Navidrome and enable it again. N
 
 It's a lyrics plugin because that's the only kind Navidrome asks about a single song. It sends the names with an empty line of lyrics, which Peebify doesn't show. Other apps may show an empty lyrics page for these songs.
 
-The plugin also says which anime or game a song is from, if the map does. Song info shows it, and Search finds it: "naruto" lists the songs from ナルト. Maps often have only the Japanese name of an anime, so its English name may find nothing.
+The plugin also says which anime or game a song is from, if the map does. Song info shows it, and Search finds it: "naruto" lists the songs from ナルト. It also looks in the map's tags, which often have the English name, and lists those songs last.
 
 Search finds a song by both names. To go back to Latin letters, turn off "Original names" under osu! maps in Settings. Peebify then stops asking the plugin.
 

@@ -8,23 +8,23 @@ import (
 )
 
 // names finds the map in the song's folder that plays this file.
-func names(song string) (artist, title, source string) {
+func names(song string) (artist, title, source, tags string) {
 	folder, file := path.Split(song)
 	entries, _ := os.ReadDir(folder)
 	for _, entry := range entries {
 		if !strings.HasSuffix(strings.ToLower(entry.Name()), ".osu") {
 			continue
 		}
-		audio, artist, title, source := read(folder + entry.Name())
+		audio, artist, title, source, tags := read(folder + entry.Name())
 		// Maps made on Windows often get the case wrong.
 		if title != "" && strings.EqualFold(audio, file) {
-			return artist, title, source
+			return artist, title, source, tags
 		}
 	}
-	return "", "", ""
+	return "", "", "", ""
 }
 
-func read(name string) (audio, artist, title, source string) {
+func read(name string) (audio, artist, title, source, tags string) {
 	file, err := os.Open(name)
 	if err != nil {
 		return
@@ -45,5 +45,5 @@ func read(name string) (audio, artist, title, source string) {
 		}
 		return fields[latin]
 	}
-	return fields["AudioFilename"], either("ArtistUnicode", "Artist"), either("TitleUnicode", "Title"), fields["Source"]
+	return fields["AudioFilename"], either("ArtistUnicode", "Artist"), either("TitleUnicode", "Title"), fields["Source"], fields["Tags"]
 }

@@ -529,6 +529,8 @@ final class PeebifyTests: XCTestCase {
         let named = Osu.named(tracks, ["1": .init(artist: "ViViD", title: "光", source: "ナルト"), "7": .init(artist: "x", title: "x")], originals: true)
         XCTAssertEqual([named[0].title, named[0].album, named[5].title], ["光", "HIKARI (TV Size)", "audio"])
         XCTAssertEqual(["naruto", "ナルト", "hikari"].map { Library.search($0, in: named).first?.id }, ["1", "1", "1"])
+        let tagged = Osu.Name(artist: "Co shu Nie", title: "asphyxia", tags: "コシュニエ tokyo ghoul re alexis")
+        XCTAssertEqual(["tokyo ghoul", "Ghoul asph", "xis", "", "naruto"].map { tagged.isTagged($0.split(separator: " ")) }, [true, true, false, false, false])
         XCTAssertEqual(Osu.named(named, ["1": .init(artist: "ViViD", title: "光")], originals: false), tracks)
         XCTAssertEqual(Osu.tracks(songs, maps: []).tracks, songs.map(\.asTrack))
     }

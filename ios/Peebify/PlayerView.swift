@@ -62,7 +62,10 @@ struct PlayerView: View {
                 HStack {
                     Button("Close", systemImage: "chevron.down") { dismiss() }.buttonStyle(.icon)
                     Spacer()
-                    if let page = player.source.flatMap(library.page) {
+                    if player.isPlayingAdded {
+                        Button { showsQueue = true } label: { Text("Queue").font(.mono(.footnote, .bold)).frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
+                            .accessibilityHint("Opens the queue")
+                    } else if let page = player.source.flatMap(library.page) {
                         Button { router.open(page.value) } label: {
                             Text(page.name).font(.mono(.footnote, .bold)).lineLimit(1).frame(minHeight: 44).contentShape(.rect)
                         }

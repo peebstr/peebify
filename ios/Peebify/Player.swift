@@ -21,11 +21,12 @@ private final class ExtraTime {
 final class Player {
     enum Repeat: String, Codable { case off, all, one }
 
-    private struct SavedQueue: Codable, Sendable { let queue, ordered: [Track]; let source: Subject? }
+    private struct SavedQueue: Codable, Sendable { let queue, ordered: [Track]; let source: Subject?; let added: Set<String>? }
     private struct Place: Codable { let id: String; let index: Int; let time: Double; let isShuffled: Bool; let repeats: Repeat }
 
     private(set) var queue: [Track] = []
     private(set) var source: Subject?
+    private var added: Set<String> = []
     private(set) var index = 0
     private(set) var isPlaying = false
     private(set) var isBuffering = false
@@ -40,6 +41,8 @@ final class Player {
 
     var isOn: Bool { isPlaying || isReconnecting || isFetching }
     var isWaiting: Bool { isBuffering || isReconnecting || isFetching }
+
+    var isPlayingAdded: Bool { current.map { added.contains($0.id) } ?? false }
 
     var current: Track? { queue.indices.contains(index) ? queue[index] : nil }
 
@@ -112,7 +115,7 @@ final class Player {
             if bySiri { failure = problem } else { library.say(problem, isProblem: true) }
             return
         }
-        (queue, ordered, isShuffled, self.source) = (new, tracks, shuffled, source)
+        (queue, ordered, isShuffled, self.source, added) = (new, tracks, shuffled, source, [])
         library.toast = nil
         load(first)
         saveQueue()
@@ -244,6 +247,7 @@ final class Player {
     }
 
     private func insert(_ tracks: [Track], at position: Int) {
+        added.formUnion(Set(tracks.map(\.id)).subtracting(queue.map(\.id)))
         queue.insert(contentsOf: tracks, at: position)
         if isShuffled { ordered += tracks } else { ordered = queue }
         queueChanged()
@@ -298,7 +302,7 @@ final class Player {
     }
 
     private func saveQueue() {
-        let (saved, last) = (SavedQueue(queue: queue, ordered: ordered, source: source), saving)
+        let (saved, last) = (SavedQueue(queue: queue, ordered: ordered, source: source, added: added), saving)
         saving = Task {
             await last?.value
             do { try await Self.write(saved) } catch { failure = "Couldn't save the queue: \(error.localizedDescription)" }
@@ -321,7 +325,7 @@ final class Player {
         // The queue and the place are saved separately, so they can disagree.
         let isSame = saved.queue.indices.contains(place.index) && saved.queue[place.index].id == place.id
         guard let position = isSame ? place.index : saved.queue.firstIndex(where: { $0.id == place.id }) else { return }
-        (queue, ordered, index, source) = (saved.queue, saved.ordered, position, saved.source)
+        (queue, ordered, index, source, added) = (saved.queue, saved.ordered, position, saved.source, saved.added ?? [])
         (isShuffled, repeats, target) = (place.isShuffled, place.repeats, place.time)
     }
 

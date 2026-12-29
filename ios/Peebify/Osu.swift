@@ -9,11 +9,13 @@ enum Osu {
     static let libraryKey = "osuLibrary"
     static let apartKey = "osuApart"
     static let countedKey = "osuCounted"
+    static let originalsKey = "osuOriginalNames"
     static let lacksNamesKey = "osuLacksNames"
     static let various = "Various Artists"
 
     static var library: Int? { UserDefaults.standard.object(forKey: libraryKey) as? Int }
     static var isApart: Bool { UserDefaults.standard.object(forKey: apartKey) as? Bool ?? true }
+    static var showsOriginals: Bool { UserDefaults.standard.object(forKey: originalsKey) as? Bool ?? true }
     static var isCounted: Bool { UserDefaults.standard.object(forKey: countedKey) as? Bool ?? true }
 
     static func tracks(_ songs: [Server.Reply.Song], maps: Set<String>) -> (tracks: [Track], unnamed: Int) {
@@ -51,11 +53,11 @@ enum Osu {
     }
 
     /// The album keeps the Latin name, so searches find both.
-    static func named(_ tracks: [Track], _ names: [String: Name]) -> [Track] {
+    static func named(_ tracks: [Track], _ names: [String: Name], originals: Bool = showsOriginals) -> [Track] {
         tracks.map { track in
             guard track.genres == [genre], let name = names[track.id] else { return track }
             var named = track
-            (named.artist, named.title, named.artists) = (name.artist, name.title, nil)
+            (named.artist, named.title, named.artists) = originals ? (name.artist, name.title, nil) : (track.albumArtist ?? track.artist, track.album, nil)
             return named
         }
     }
@@ -66,6 +68,7 @@ struct OsuView: View {
     @AppStorage(Osu.libraryKey) private var chosen: Int?
     @AppStorage(Osu.apartKey) private var isApart = true
     @AppStorage(Osu.countedKey) private var isCounted = true
+    @AppStorage(Osu.originalsKey) private var showsOriginals = true
     @AppStorage(Osu.lacksNamesKey) private var lacksNames = false
     @State private var libraries: [Server.Reply.Library] = []
     @State private var problem: String?
@@ -85,6 +88,7 @@ struct OsuView: View {
                 if chosen != nil {
                     Toggle("Keep in their own playlist", isOn: $isApart).tint(.green).onChange(of: isApart) { library.showOsu() }
                     if isApart { Toggle("Count them on Home", isOn: $isCounted).tint(.green).onChange(of: isCounted) { library.showOsu() } }
+                    Toggle("Original names", isOn: $showsOriginals).tint(.green).onChange(of: showsOriginals) { library.showOsuNames() }
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
@@ -92,7 +96,7 @@ struct OsuView: View {
                     if chosen != nil, lacksNames {
                         Label("Navidrome isn't sending the folders' names, so some songs have none. In Navidrome, open Players, then Peebify, and turn on Report Real Path. Then pull down on Home to load the songs again.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
-                    Text("Plays the songs of your osu! maps, if your server has osu!'s Songs folder as a library of its own. Don't pick the one with your other music.\n\nTheir own playlist keeps them out of your albums, artists and mixes. Search still finds them.")
+                    Text("Plays the songs of your osu! maps, if your server has osu!'s Songs folder as a library of its own. Don't pick the one with your other music.\n\nTheir own playlist keeps them out of your albums, artists and mixes. Search still finds them.\n\nOriginal names, such as Japanese ones, need Peebify's Navidrome plugin. When this is off, Peebify doesn't ask for them and shows the names in Latin letters.")
                 }
             }
             .listRowBackground(Color.white.opacity(0.08))

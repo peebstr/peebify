@@ -700,6 +700,7 @@ final class Library {
     private func learnOsuNames(from server: Server) async {
         var names = osuNames, missed = 0
         for track in remote where track.genres == [Osu.genre] && track.albumArtist != Osu.various && names[track.id] == nil {
+            guard Osu.showsOriginals else { break }
             guard server == self.server, let name = try? await server.osuName(track.id) else {
                 missed += 1
                 // Without the plugin, none has one.
@@ -711,6 +712,11 @@ final class Library {
         guard server == self.server, names != osuNames else { return }
         osuNames = names
         replaceRemote(with: Osu.named(remote, names))
+    }
+
+    func showOsuNames() {
+        replaceRemote(with: Osu.named(remote, osuNames))
+        if let server { Task { await learnOsuNames(from: server) } }
     }
 
     func showOsu() {

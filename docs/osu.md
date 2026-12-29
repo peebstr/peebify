@@ -50,4 +50,4 @@ Folder names are in Latin letters. To see 光 instead of HIKARI, add the plugin 
 
 It's a lyrics plugin because that's the only kind Navidrome asks about a single song. It sends the names with an empty line of lyrics, which Peebify doesn't show. Other apps may show an empty lyrics page for these songs.
 
-Search finds a song by both names.
+Search finds a song by both names. To go back to Latin letters, turn off "Original names" under osu! maps in Settings. Peebify then stops asking for them.

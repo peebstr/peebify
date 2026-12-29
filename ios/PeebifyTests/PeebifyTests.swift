@@ -526,8 +526,9 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(tracks.prefix(4).map(\.artist), ["ViViD", "Suzuki Konomi", "Various Artists", "Various Artists"])
         XCTAssertEqual(tracks.map(\.genres), [["osu!"], ["osu!"], ["osu!"], ["osu!"], ["osu!"], nil])
         XCTAssertEqual(Library.sharingCovers(tracks)[2...3].map(\.coverID), ["mf-4", nil])
-        let named = Osu.named(tracks, ["1": .init(artist: "ViViD", title: "光"), "7": .init(artist: "x", title: "x")])
+        let named = Osu.named(tracks, ["1": .init(artist: "ViViD", title: "光"), "7": .init(artist: "x", title: "x")], originals: true)
         XCTAssertEqual([named[0].title, named[0].album, named[5].title], ["光", "HIKARI (TV Size)", "audio"])
+        XCTAssertEqual(Osu.named(named, ["1": .init(artist: "ViViD", title: "光")], originals: false), tracks)
         XCTAssertEqual(Osu.tracks(songs, maps: []).tracks, songs.map(\.asTrack))
     }
 

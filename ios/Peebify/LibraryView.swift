@@ -369,7 +369,7 @@ struct SearchView: View {
             }
             .task(id: SearchRequest(text: text, revision: library.revision)) {
                 guard !text.isBlank else { return }
-                let new = await SearchFound.find(text, tracks: library.tracks, albums: library.albums)
+                let new = await SearchFound.find(text, tracks: library.tracks + library.osu, albums: library.albums)
                 if !Task.isCancelled { found = new }
             }
             .onChange(of: player.index) { isTyping = false }

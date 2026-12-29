@@ -15,6 +15,13 @@ struct PlaylistList: View {
             }
             .menu(.favorites)
             .plainRow()
+            if !library.osu.isEmpty {
+                NavigationLink(value: Genre(name: Osu.genre, count: library.osu.count)) {
+                    PictureRow(title: Osu.genre, count: library.osu.count) { Cover(id: library.osu.first?.coverID, points: 60) }
+                }
+                .menu(.genre(Osu.genre))
+                .plainRow()
+            }
             ForEach(library.playlists.all) { playlist in
                 PlaylistRow(playlist: playlist)
             }
@@ -61,6 +68,12 @@ struct PlaylistShelf: View {
                 cell("Favorites", library.favoriteTracks.count) { Image(systemName: "heart.fill").font(.mono(.largeTitle)) }
             }
             .menu(.favorites)
+            if !library.osu.isEmpty {
+                NavigationLink(value: Genre(name: Osu.genre, count: library.osu.count)) {
+                    cell(Osu.genre, library.osu.count) { Cover(id: library.osu.first?.coverID, points: 200) }
+                }
+                .menu(.genre(Osu.genre))
+            }
             ForEach(playlists) { playlist in
                 let entries = library.entries(playlist)
                 NavigationLink(value: playlist.id) {

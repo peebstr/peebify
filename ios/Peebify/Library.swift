@@ -16,6 +16,8 @@ struct Notice {
 final class Library {
     private(set) var server = Server.saved()
     private(set) var tracks: [Track] = []
+    /// Hundreds of short songs, so they only show in their own playlist, in searches and where you put them.
+    private(set) var osu: [Track] = []
     private(set) var albums: [Album] = []
     private(set) var counts = ""
     private(set) var genres: [Genre] = []
@@ -117,7 +119,8 @@ final class Library {
 
     func music(by artist: String) -> (albums: [Album], guest: [Track]) {
         let own = albums.filter { $0.artist == artist }, ids = Set(own.map(\.id))
-        return (Album.newestFirst(own), tracks.filter { !ids.contains($0.albumID) && $0.credits.contains(artist) })
+        let guest = tracks.filter { !ids.contains($0.albumID) && $0.credits.contains(artist) }
+        return (Album.newestFirst(own), own.isEmpty && guest.isEmpty ? osu.filter { $0.credits.contains(artist) } : guest)
     }
 
     func musicBrainzID(ofArtist name: String) -> String? {
@@ -125,9 +128,9 @@ final class Library {
         return songs.compactMap { self.importedFile($0).flatMap(FLACFile.init(url:))?.tags["MUSICBRAINZ_ALBUMARTISTID"] }.compactMap(UUID.init(uuidString:)).first?.uuidString.lowercased()
     }
 
-    func tracks(inGenre name: String) -> [Track] { albums.flatMap(\.tracks).filter { $0.genres?.contains(name) ?? false } }
+    func tracks(inGenre name: String) -> [Track] { name == Osu.genre ? osu : albums.flatMap(\.tracks).filter { $0.genres?.contains(name) ?? false } }
 
-    var favoriteTracks: [Track] { tracks.filter { favorites.contains($0.id) } }
+    var favoriteTracks: [Track] { (tracks + osu).filter { favorites.contains($0.id) } }
 
     func filtered(_ tracks: [Track]) -> [Track] {
         guard filter.isOn else { return tracks }
@@ -638,7 +641,7 @@ final class Library {
         return nil
     }
 
-    func search(_ text: String) -> [Track] { Self.search(text, in: tracks) }
+    func search(_ text: String) -> [Track] { Self.search(text, in: tracks + osu) }
 
     nonisolated static func search(_ text: String, in tracks: [Track]) -> [Track] {
         let text = text.trimmingCharacters(in: .whitespaces), words = text.split(separator: " ")
@@ -709,15 +712,17 @@ final class Library {
         }
         let genresInFilter = Set(filter.genres.map { spellings[$0] ?? $0 })
         if filter.genres != genresInFilter { filter.genres = genresInFilter }
-        if tracks != songs {
+        let maps = songs.filter { $0.genres == [Osu.genre] }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let music = maps.isEmpty ? songs : songs.filter { $0.genres != [Osu.genre] }
+        if tracks != music || osu != maps {
             orders = [:]
             revision += 1
-            tracks = songs
+            (tracks, osu) = (music, maps)
             albums = Album.group(tracks)
             albumsByID = Dictionary(uniqueKeysWithValues: albums.map { ($0.id, $0) })
             counts = [(Artist.all(in: albums).count, "artist"), (albums.count, "album"), (tracks.count, "song")]
                 .map { "\($0.formatted()) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " · ")
-            byID = Dictionary(tracks.map { ($0.id, $0) }) { first, _ in first }
+            byID = Dictionary(songs.map { ($0.id, $0) }) { first, _ in first }
             for (copy, id) in unique.others where byID[copy.id] == nil { byID[copy.id] = byID[id] }
             genres = tracks.reduce(into: [String: Int]()) { counts, track in Set(track.genres ?? []).forEach { counts[$0, default: 0] += 1 } }
                 .map { Genre(name: $0, count: $1) }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }

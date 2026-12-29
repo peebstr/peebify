@@ -45,7 +45,7 @@ You can still change playlists and favorites, and your plays are still counted. 
 
 <p align="center"><img src="docs/images/screens.png" width="820" alt="Albums, an album, a playlist, and the menu you get by holding a song"></p>
 
-- Synced lyrics from the file, your server or [LRCLIB](https://lrclib.net). Tap a line to jump to it. Japanese, Korean, Chinese and most other scripts are also shown in Latin letters.
+- Synced lyrics from the file, your server or [LRCLIB](https://lrclib.net). Tap a line to jump to it. Words light up as they're sung if the file has their times, or if you add a [Paxsenix](https://api.paxsenix.org) key. **Paxsenix is unofficial and could stop working at any time.** Japanese, Korean, Chinese and most other scripts are also shown in Latin letters.
 - Artist photos and biographies from your server or [TheAudioDB](https://www.theaudiodb.com), and photos from [fanart.tv](https://fanart.tv) if you add a key.
 - Mixes of what you play most, haven't played in months, or never played.
 - Filters by quality, genre, date added and what's on the phone.

@@ -62,11 +62,12 @@ struct SettingsView: View {
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
-                    Toggle(isOn: $onlineLyrics) { label("Lyrics from LRCLIB", "quote.bubble") }.tint(.green)
+                    Toggle(isOn: $onlineLyrics) { label("Look up lyrics online", "quote.bubble") }.tint(.green)
+                    if onlineLyrics { key(Paxsenix.service) }
                     Toggle(isOn: $onlineArtists) { label("Look up artists online", "person") }.tint(.green)
-                    if onlineArtists { NavigationLink { FanartView().blackPage() } label: { row("fanart.tv key", "key", Fanart.key == nil ? "None" : "Saved") } }
+                    if onlineArtists { key(Fanart.service) }
                 } header: { header("Online lookups") } footer: {
-                    Text("LRCLIB gets the title, artist, album and length of songs whose lyrics you open or that you download.\n\nYour server is asked about artists first. If it has no photo or biography, fanart.tv gets the artist's MusicBrainz id if you added a key, and TheAudioDB gets the id or the name.")
+                    Text("LRCLIB gets the title, artist, album and length of songs whose lyrics you open or that you download. With a Paxsenix key, Apple gets the title and artist, and Paxsenix gets the song's Apple Music id.\n\nYour server is asked about artists first. If it has no photo or biography, fanart.tv gets the artist's MusicBrainz id if you added a key, and TheAudioDB gets the id or the name.")
                 }
                 .listRowBackground(Color.white.opacity(0.08))
                 Section {
@@ -101,6 +102,10 @@ struct SettingsView: View {
     }
 
     private func header(_ title: String) -> some View { Text(title).font(.mono(.footnote, .bold)) }
+
+    private func key(_ service: KeyService) -> some View {
+        NavigationLink { KeyView(service: service).blackPage() } label: { row("\(service.name) key", "key", service.key == nil ? "None" : "Saved") }
+    }
 
     private func row(_ title: String, _ icon: String, _ value: String) -> some View {
         LabeledContent { Text(value) } label: { label(title, icon) }

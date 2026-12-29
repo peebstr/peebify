@@ -25,8 +25,11 @@ struct LyricsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: "\(lookups) \(accepted) \(player.current?.id ?? "")") { await follow() }
+        .task(id: "\(lookups) \(accepted) \(player.current?.id ?? "")") { await load() }
+        .task(id: shown) { await follow() }
     }
+
+    private var shown: Lyrics? { if case .found(let lyrics) = phase { lyrics } else { nil } }
 
     private func question(_ offer: LRCLIB.Offer, _ track: Track) -> some View {
         VStack(spacing: 12) {
@@ -51,7 +54,7 @@ struct LyricsView: View {
                         if let time = line.time {
                             Button { lastTouch = .distantPast; player.seek(to: time) } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(line.text.isEmpty ? "♪" : line.text).font(.mono(.title2, .bold))
+                                    SungText(line: line, isActive: position == active).font(.mono(.title2, .bold))
                                     reading(position, .body)
                                 }
                                     .opacity(position == active ? 1 : 0.35)
@@ -92,7 +95,7 @@ struct LyricsView: View {
         }
     }
 
-    private func follow() async {
+    private func load() async {
         phase = .loading
         active = nil
         lastTouch = .distantPast
@@ -100,23 +103,62 @@ struct LyricsView: View {
         let again = stale == track.id
         stale = nil
         do {
-            guard let lyrics = try await Lyrics.find(track, file: library.localFile(track), server: library.server, again: again) else {
+            let lyrics = try await Lyrics.find(track, file: library.localFile(track), server: library.server, again: again)
+            if let lyrics { await show(lyrics) }
+            if let better = await Lyrics.timed(lyrics, for: track) { await show(better) } else if lyrics == nil {
                 let offer = await Lyrics.ofAnotherLength(track)
                 if !Task.isCancelled { phase = offer.map { .offer($0, track) } ?? .missing("No lyrics found.") }
-                return
-            }
-            let found = await Romanizer.lines(lyrics)
-            guard !Task.isCancelled else { return }
-            readings = found
-            withAnimation(.easeInOut(duration: 0.25)) { phase = .found(lyrics) }
-            while lyrics.isSynced, !Task.isCancelled {
-                let now = lyrics.index(at: player.time + 0.15)
-                if now != active { active = now }
-                // Playback keeps the app running with the screen off.
-                try await Task.sleep(for: .milliseconds(UIApplication.shared.applicationState == .background ? 2000 : 150))
             }
         } catch {
             if !Task.isCancelled { phase = .missing("Couldn't load lyrics. \(error.localizedDescription)") }
         }
+    }
+
+    private func show(_ lyrics: Lyrics) async {
+        let found = await Romanizer.lines(lyrics)
+        guard !Task.isCancelled else { return }
+        readings = found
+        withAnimation(.easeInOut(duration: 0.25)) { phase = .found(lyrics) }
+    }
+
+    private func follow() async {
+        guard let shown, shown.isSynced else { return }
+        while !Task.isCancelled {
+            let now = shown.index(at: player.time + 0.15)
+            if now != active { active = now }
+            await SungText.pause(.milliseconds(150))
+        }
+    }
+}
+
+private struct SungText: View {
+    @Environment(Player.self) private var player
+    let line: Lyrics.Line
+    let isActive: Bool
+    @State private var sung: [Bool] = []
+
+    var body: some View {
+        text.contentTransition(.interpolate).animation(.easeOut(duration: 0.2), value: sung).task(id: isActive) {
+            guard isActive, let words = line.words else { return sung = [] }
+            while !Task.isCancelled {
+                let time = player.time + 0.05, now = words.map { $0.time <= time }
+                if now != sung { sung = now }
+                await Self.pause(.milliseconds(50))
+            }
+        }
+    }
+
+    private var text: Text {
+        guard isActive, let words = line.words, sung.count == words.count else { return Text(line.text.isEmpty ? "♪" : line.text) }
+        return Text(zip(words, sung).reduce(into: AttributedString()) { result, word in
+            var part = AttributedString(word.0.text)
+            part.foregroundColor = .white.opacity(word.1 ? 1 : 0.35)
+            result += part
+        })
+    }
+
+    static func pause(_ time: Duration) async {
+        // Playback keeps the app running with the screen off.
+        try? await Task.sleep(for: UIApplication.shared.applicationState == .background ? .seconds(2) : time)
     }
 }

@@ -2,13 +2,22 @@ import CryptoKit
 import Foundation
 
 struct Lyrics: Codable, Hashable {
-    struct Line: Codable, Hashable {
-        var time: Double?
+    struct Word: Codable, Hashable {
+        var time: Double
+        /// With the space after it, which syllables don't have.
         var text: String
     }
 
+    struct Line: Codable, Hashable {
+        var time: Double?
+        var text: String
+        var words: [Word]?
+    }
+
     var lines: [Line]
+    var lacksWords: Bool?
     var isSynced: Bool { lines.first?.time != nil }
+    var hasWords: Bool { lines.contains { $0.words != nil } }
 
     init(lines: [Line]) { self.lines = lines }
 
@@ -19,10 +28,12 @@ struct Lyrics: Codable, Hashable {
         for row in rows {
             if let tag = row.firstMatch(of: #/^\[offset:\s*([+-]?\d+)\]/#.ignoresCase()) { offset = (Double(tag.1) ?? 0) / 1000 }
             guard let stamps = row.prefixMatch(of: #/(?:\[\d+:\d+(?:[.:]\d+)?\]\s*)+/#) else { continue }
-            let words = row[stamps.range.upperBound...].replacing(#/<\d+:\d+(?:[.:]\d+)?>\s*/#, with: "")
-            for stamp in stamps.output.matches(of: #/\[(\d+):(\d+)(?:[.:](\d+))?\]/#) {
-                let fraction = stamp.3.flatMap { Double("0.\($0)") } ?? 0
-                timed.append(Line(time: (Double(stamp.1) ?? 0) * 60 + (Double(stamp.2) ?? 0) + fraction, text: String(words)))
+            let rest = String(row[stamps.range.upperBound...])
+            let words = Self.words(rest), times = stamps.output.matches(of: #/\[(\d+):(\d+)(?:[.:](\d+))?\]/#)
+            let text = words.isEmpty ? rest.replacing(#/<\d+:\d+(?:[.:]\d+)?>\s*/#, with: "") : words.map(\.text).joined()
+            for stamp in times {
+                // Word times are only right for one of the places a repeated line is sung.
+                timed.append(Line(time: Self.seconds(stamp.1, stamp.2, stamp.3), text: text, words: words.isEmpty || times.count > 1 ? nil : words))
             }
         }
         if timed.isEmpty {
@@ -31,8 +42,24 @@ struct Lyrics: Codable, Hashable {
                 .map { Line(text: String($0)) }
         } else {
             // A positive offset means the lyrics show sooner.
-            lines = timed.map { Line(time: max(0, $0.time! - offset), text: $0.text) }.sorted { $0.time! < $1.time! }
+            lines = timed.map { line in
+                Line(time: max(0, line.time! - offset), text: line.text, words: line.words?.map { Word(time: max(0, $0.time - offset), text: $0.text) })
+            }.sorted { $0.time! < $1.time! }
         }
+    }
+
+    private static func seconds(_ minutes: Substring, _ seconds: Substring, _ fraction: Substring?) -> Double {
+        (Double(minutes) ?? 0) * 60 + (Double(seconds) ?? 0) + (fraction.flatMap { Double("0.\($0)") } ?? 0)
+    }
+
+    private static func words(_ text: String) -> [Word] {
+        guard text.hasPrefix("<") else { return [] }
+        var words = text.matches(of: #/<(\d+):(\d+)(?:[.:](\d+))?>([^<]*)/#).compactMap { match -> Word? in
+            let word = match.4.trimmingCharacters(in: .whitespaces)
+            return word.isEmpty ? nil : Word(time: seconds(match.1, match.2, match.3), text: word + (match.4.last?.isWhitespace == true ? " " : ""))
+        }
+        if let last = words.indices.last { words[last].text = words[last].text.trimmingCharacters(in: .whitespaces) }
+        return words
     }
 
     func index(at time: Double) -> Int? { lines.lastIndex { ($0.time ?? .infinity) <= time } }
@@ -73,6 +100,23 @@ extension Lyrics {
         }
         if let result { try? JSONEncoder().encode(result).write(to: saved, options: .atomic) }
         return result ?? old
+    }
+
+    /// The same lyrics with a time for each word, or nil if there's nothing better.
+    @concurrent static func timed(_ lyrics: Lyrics?, for track: Track) async -> Lyrics? {
+        guard lyrics?.hasWords != true, lyrics?.lacksWords != true, lyrics?.lines.isEmpty != true, track.duration >= 1,
+              UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true, let key = Paxsenix.key else { return nil }
+        let found: Lyrics?
+        do { found = try await Paxsenix.lyrics(track, like: lyrics, key: key) } catch { return nil }
+        if let better = found, better.hasWords || lyrics?.isSynced != true {
+            try? better.save(for: track)
+            return better
+        }
+        if var lyrics {
+            lyrics.lacksWords = true
+            try? lyrics.save(for: track)
+        }
+        return nil
     }
 
     private static func embedded(in file: URL) -> Lyrics? {
@@ -127,7 +171,7 @@ enum LRCLIB {
     }
 
     /// Guests are written in many ways, so only the first artist counts.
-    private static func isBy(_ mine: String, _ theirs: String) -> Bool {
+    static func isBy(_ mine: String, _ theirs: String) -> Bool {
         func folded(_ text: String) -> String {
             text.replacing(/[\(\[]?\b(feat|ft)\b.*/.ignoresCase(), with: "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).trimmingCharacters(in: .whitespaces)
         }

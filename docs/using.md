@@ -62,6 +62,10 @@ You can type Latin letters to find songs, albums, artists and playlists in other
 
 Tap the cover to see lyrics. They come from the file's tags, then your server, then [LRCLIB](https://lrclib.net), a free community database. LRCLIB gets the title, artist, album and length of a song you open the lyrics for or download. You can turn it off in Settings. If LRCLIB only has them for a version of another length, Peebify says so and lets you use them anyway. If the lyrics are wrong or not synced, the player's menu can look them up again.
 
+The words light up as they're sung if the lyrics have a time for each word. Some files do. For other songs, add a free [Paxsenix](https://api.paxsenix.org/dashboard) key in Settings: Peebify then finds the song on Apple Music and gets its lyrics through Paxsenix. Apple gets the title and artist, and Paxsenix gets the key and the song's Apple Music id. Many songs only have a time for each line. Lyrics are saved on the phone, so a song that had no word times isn't asked about again until you look its lyrics up again.
+
+**Paxsenix is unofficial and could stop working at any time.** Lyrics already saved would stay, and other songs would be highlighted line by line.
+
 Lyrics in another script, such as Japanese, Korean, Chinese, Russian, Greek or Hindi, have the same line in Latin letters underneath. Your iPhone works it out by itself, so it's there for every song, but a word with several readings can come out wrong. Chinese is always read as Mandarin. Arabic and Hebrew are left out, because they don't write most vowels. You can turn it off in the player's menu.
 
 ## Song details

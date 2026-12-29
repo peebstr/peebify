@@ -220,7 +220,7 @@ final class PeebifyTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: header), key)
             XCTAssertEqual(request.url?.absoluteString, "https://webservice.fanart.tv/v3.2/music/some-id")
         }
-        XCTAssertFalse("\(Fanart.Refused()) \(Fanart.Refused().localizedDescription)".contains(key))
+        XCTAssertFalse(KeyService.Refused(name: "fanart.tv").localizedDescription.contains(key))
         let old = Fanart.key
         defer { if let old { try? Keychain.save(old, "fanart") } else { Keychain.forget("fanart") } }
         try Keychain.save(key, "fanart")
@@ -292,11 +292,54 @@ final class PeebifyTests: XCTestCase {
     func testReadsLRC() {
         let lyrics = Lyrics(text: "[ar:A]\r\n[offset:500]\n[00:12.50]<00:12.50>One <00:13.00>two\n[00:05.0][01:05]Chorus\n[00:20.123]\n")
         XCTAssertEqual(lyrics.lines, [
-            .init(time: 4.5, text: "Chorus"), .init(time: 12, text: "One two"), .init(time: 19.623, text: ""), .init(time: 64.5, text: "Chorus"),
+            .init(time: 4.5, text: "Chorus"), .init(time: 12, text: "One two", words: [.init(time: 12, text: "One "), .init(time: 12.5, text: "two")]), .init(time: 19.623, text: ""), .init(time: 64.5, text: "Chorus"),
         ])
         XCTAssertNil(lyrics.index(at: 4))
         XCTAssertEqual(lyrics.index(at: 12), 1)
         XCTAssertEqual(lyrics.index(at: 500), 3)
+        XCTAssertEqual(Lyrics(text: "[00:01.00] <00:01.00>Take  <00:01.50>off<00:02.00>").lines, [
+            .init(time: 1, text: "Take off", words: [.init(time: 1, text: "Take "), .init(time: 1.5, text: "off")]),
+        ])
+        XCTAssertNil(Lyrics(text: "[00:01.00][00:09.00]<00:01.00>Again").lines[1].words)
+    }
+
+    func testReadsWordTimes() throws {
+        func lyrics(_ type: String) throws -> Lyrics? {
+            let json = """
+            {"type":"\(type)","content":[{"timestamp":1000,"text":[{"text":"비밀이","timestamp":1000,"part":true},{"text":"야","timestamp":1500,"part":false},{"text":"oh","timestamp":2000,"part":false}],
+            "backgroundText":[{"text":"la","timestamp":1800,"part":false},{"text":"la","timestamp":2100,"part":false}]}]}
+            """
+            return try JSONDecoder().decode(Paxsenix.Reply.self, from: Data(json.utf8)).lyrics
+        }
+        let line = try XCTUnwrap(lyrics("Syllable")?.lines.first)
+        XCTAssertEqual(line.text, "비밀이야 oh (la la)")
+        XCTAssertEqual(line.words?.map(\.time), [1, 1.5, 2, 1.8, 2.1])
+        XCTAssertEqual(line.words?.map(\.text).joined(), line.text)
+        XCTAssertNil(try XCTUnwrap(lyrics("Line")).lines[0].words)
+        XCTAssertNil(try lyrics("None"))
+        XCTAssertEqual(try JSONDecoder().decode(Lyrics.self, from: Data(#"{"lines":[{"time":1,"text":"saved before"}]}"#.utf8)), Lyrics(text: "[00:01.00]saved before"))
+    }
+
+    func testWordTimesNeedTheSameRecording() throws {
+        var mine = track("1", title: "여행")
+        (mine.artist, mine.duration) = ("BOL4 feat. B", 221)
+        func match(_ title: String, _ artist: String, _ seconds: Double) throws -> Bool? {
+            let json = #"[{"trackId":1,"trackName":"\#(title)","artistName":"\#(artist)","trackTimeMillis":\#(seconds * 1000)}]"#
+            return Paxsenix.match(try JSONDecoder().decode([Paxsenix.Song].self, from: Data(json.utf8)), mine)?.isSure
+        }
+        XCTAssertEqual(try match("여행", "BOL4", 220), true)
+        XCTAssertEqual(try match("Travel", "BOL4", 220), false, "the lyrics have to agree")
+        XCTAssertNil(try match("여행", "BOL4", 170), "sped up")
+        XCTAssertNil(try match("Travel", "Someone", 221))
+        XCTAssertTrue(Paxsenix.isSame(Lyrics(text: "저 오늘 떠나요\n공항으로"), Lyrics(text: "[00:01.00]저 오늘 떠나요 공항으로")))
+        XCTAssertFalse(Paxsenix.isSame(Lyrics(text: "저 오늘 떠나요"), Lyrics(text: "다른 노래 가사")))
+    }
+
+    func testThePaxsenixKeyStaysSecret() {
+        let request = Paxsenix.request("5", key: "secret")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+        XCTAssertEqual(request.url?.absoluteString, "https://api.paxsenix.org/lyrics/applemusic?id=5")
+        XCTAssertFalse(KeyService.Refused(name: "Paxsenix").localizedDescription.contains("secret"))
     }
 
     func testReadsJapanese() async {

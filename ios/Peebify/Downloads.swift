@@ -126,7 +126,8 @@ final class Downloads: NSObject {
         guard let (track, server) = expected.removeValue(forKey: name) else { return }
         lyrics = Task { [last = lyrics] in
             await last?.value
-            _ = try? await Lyrics.find(track, file: file(track), server: server)
+            let found = try? await Lyrics.find(track, file: file(track), server: server)
+            _ = await Lyrics.timed(found, for: track)
         }
     }
 

@@ -381,6 +381,37 @@ final class PeebifyTests: XCTestCase {
         }
     }
 
+    func testReadsChosenKanjiReadings() async {
+        for (text, shown, romaji) in [
+            ("たとえ未来《あす》が", "たとえ未来が", "tatoe asu ga"), ("時間(とき)が現在（いま）を", "時間が現在を", "toki ga ima o"),
+            ("交響｜曲《うた》", "交響曲", "koukyou uta"), ("運命《さだめ》は", "運命は", "sadame wa"), ("｜取り引き《とりひき》は", "取り引きは", "torihiki wa"),
+            ("永遠《とわ》が", "永遠が", "towa ga"), ("葉《は》が", "葉が", "ha ga"), ("思《おも》い", "思い", "omoi"), ("転《ころ》がる", "転がる", "korogaru"),
+        ] {
+            let (kanji, kana) = Lyrics(text: text).readings
+            XCTAssertEqual(kanji.lines.map(\.text), [shown])
+            let line = await Romanizer.lines(kana)[0]
+            XCTAssertEqual(line?.text, romaji)
+        }
+        for text in ["夏の空 (ラララ)", "愛(ラララ)", "愛(ああー)", "空(そらそらそ)", "空 (そら)", "夢 (oh yeah)", "노래《제목》", "歌《曲》", "Привет (да)", "Plain (words)"] {
+            let lyrics = Lyrics(text: "[00:01.00]<00:01.00>\(text) <00:02.00>la<00:03.00>\n[00:04.00]\(text)")
+            XCTAssertEqual(lyrics.readings.shown, lyrics)
+            XCTAssertEqual(lyrics.readings.sung, lyrics)
+        }
+    }
+
+    func testTimedWordsKeepTheirTimesWithoutReadings() async {
+        let lyrics = Lyrics(text: "[00:08.46]<00:08.46>たとえ<00:08.84>未来《あす》が <00:09.38>永遠《とわ》<00:09.92>が<00:10.46>")
+        let (shown, sung) = lyrics.readings
+        XCTAssertEqual(shown.lines[0].words?.map(\.text), ["たとえ", "未来が ", "永遠", "が"])
+        for line in [shown.lines[0], sung.lines[0]] {
+            XCTAssertEqual(line.words?.map(\.time), lyrics.lines[0].words?.map(\.time))
+            XCTAssertEqual(line.words?.map(\.text).joined(), line.text)
+            XCTAssertEqual([line.time, line.end], [8.46, 10.46])
+        }
+        let latin = await Romanizer.lines(sung)[0]
+        XCTAssertEqual(latin?.words?.map(\.text), ["tatoe", " asu ga", " towa", " ga"])
+    }
+
     func testReadsOtherScripts() {
         for (text, latin) in [
             ("사랑해 널 이 느낌 이대로", "saranghae neol i neukkim idaero"), ("보고 싶다 같이 걸을래", "bogo sipda gachi georeullae"),
@@ -433,9 +464,9 @@ final class PeebifyTests: XCTestCase {
         let file = Storage.lyrics.appending(path: SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
         defer { try? FileManager.default.removeItem(at: file) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
-        try Lyrics(text: "[00:01.00]words").save(for: song)
+        try Lyrics(text: "[00:01.00]未来《あす》が").save(for: song)
         let found = try await Lyrics.find(song, file: nil, server: nil)
-        XCTAssertEqual(found?.lines.map(\.text), ["words"])
+        XCTAssertEqual(found?.lines.map(\.text), ["未来《あす》が"])
     }
 
     @MainActor func testTellsIOSWhatPlayWouldContinue() throws {

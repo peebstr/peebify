@@ -1,6 +1,6 @@
 import Foundation
 
-/// shortcut: readings are the usual ones, so a word sung another way is wrong. Use bigger dictionaries if that happens too often.
+/// shortcut: readings are the usual ones, so a word sung another way is wrong unless the lyrics give its reading. Use bigger dictionaries if that happens too often.
 struct Romanizer {
     static let key = "romanizesLyrics"
 
@@ -113,6 +113,14 @@ struct Romanizer {
             result.append((word, CFStringTokenizerCopyCurrentTokenAttribute(tokens, kCFStringTokenizerAttributeLatinTranscription) as? String ?? word))
         }
         return result
+    }
+
+    static func particleStarts(in text: String) -> Set<Int> {
+        var place = 0
+        return Set(words(text, "ja").compactMap { word, _ in
+            defer { place += word.utf16.count }
+            return ["は", "へ", "を", "が", "の", "に", "も", "と", "で", "や", "か", "ね", "よ", "から", "まで", "より", "だけ", "しか", "さえ"].contains(word) ? place : nil
+        })
     }
 
     private static func japanese(_ text: String) -> String {

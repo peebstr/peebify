@@ -118,11 +118,11 @@ struct LyricsView: View {
     }
 
     private func show(_ lyrics: Lyrics) async {
-        let lyrics = lyrics.withBreaks()
-        let found = await Romanizer.lines(lyrics)
+        let (shown, sung) = lyrics.withBreaks().readings
+        let found = await Romanizer.lines(sung)
         guard !Task.isCancelled else { return }
         readings = found
-        withAnimation(.easeInOut(duration: 0.25)) { phase = .found(lyrics) }
+        withAnimation(.easeInOut(duration: 0.25)) { phase = .found(shown) }
     }
 
     private func follow() async {

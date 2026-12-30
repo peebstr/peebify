@@ -76,7 +76,7 @@ For songs without word times, add a free [Paxsenix](https://api.paxsenix.org/das
 
 **Paxsenix is unofficial and could stop working at any time.** Lyrics already saved would stay, and other songs would be highlighted line by line.
 
-Lyrics in another script, such as Japanese, Korean, Chinese, Russian, Greek or Hindi, have the same line in Latin letters underneath. It lights up word by word too when the lyrics do. Your iPhone works it out by itself, so it's there for every song, but a word with several readings can come out wrong. Chinese is always read as Mandarin. Arabic and Hebrew are left out, because they don't write most vowels. You can turn it off in the player's menu.
+Lyrics in another script, such as Japanese, Korean, Chinese, Russian, Greek or Hindi, have the same line in Latin letters underneath. It lights up word by word too when the lyrics do. Your iPhone works it out by itself, so it's there for every song, but a word with several readings can come out wrong. If the lyrics give a reading after the kanji, as in `運命《さだめ》` or `未来(あす)`, Peebify hides it and uses it for the Latin letters. Chinese is always read as Mandarin. Arabic and Hebrew are left out, because they don't write most vowels. You can turn it off in the player's menu.
 
 ## osu! songs
 

@@ -9,14 +9,10 @@ struct EditView: View {
     @State private var number: String
     @State private var disc: String
     @State private var cover: Data?
-    @State private var matches: [MusicBrainz.Match]?
-    @State private var chosen: String?
     @State private var isBusy = false
     @State private var isLoading = false
     @State private var search: Task<Void, Never>?
-    @State private var isExact = false
     @FocusState private var isTyping: Bool
-    @State private var problem: String?
     @State private var asksToRestore = false
 
     init(track: Track) {
@@ -57,21 +53,15 @@ struct EditView: View {
                     field("Disc", $disc).keyboardType(.numberPad)
                 }
                 .listRowBackground(Color.white.opacity(0.08))
-                Section {
-                    Button(isBusy ? "Looking…" : isExact ? "Look for other matches" : "Find on MusicBrainz") { search = Task { await find() } }
-                        .disabled(isBusy || edit.title.isEmpty).tint(.blue)
-                    if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
-                    if let matches, matches.isEmpty { Text("No matches. Correct the title or artist and try again.").font(.mono(.footnote)).foregroundStyle(.secondary) }
-                    ForEach((matches ?? []).prefix(15)) { match in
-                        Button { Task { await use(match) } } label: {
-                            MatchRow(title: match.title, details: [match.artist, match.album, match.year], isChosen: match.id == chosen)
-                        }
-                    }
-                } footer: {
-                    Text("Sends these details, the length and any MusicBrainz ids in the file to MusicBrainz. It's often busy, so this can take up to a minute. The cover is from the Cover Art Archive, or from TheAudioDB if it has none. " + (track.format == "FLAC"
-                        ? "Changes are saved in the file, and you can undo them here." : "Changes stay in Peebify, and the file keeps its own tags."))
+                MatchSection(isBusy: $isBusy, search: $search, cover: $cover, canSearch: !edit.title.isEmpty, note: "Sends these details, the length and any MusicBrainz ids in the file to MusicBrainz. \(MusicBrainz.note) " + (track.format == "FLAC"
+                    ? "Changes are saved in the file, and you can undo them here." : "Changes stay in Peebify, and the file keeps its own tags.")) {
+                    isTyping = false
+                    return song
+                } use: { match in
+                    (edit.title, edit.artist, edit.album, edit.albumArtist) = (match.title, match.artist, match.album, match.albumArtist)
+                    number = match.number > 0 ? "\(match.number)" : ""
+                    disc = "\(match.disc)"
                 }
-                .listRowBackground(Color.white.opacity(0.08))
                 if library.isEdited(track) {
                     Section {
                         Button("Go back to the original details", role: .destructive) { asksToRestore = true }
@@ -100,30 +90,11 @@ struct EditView: View {
         DetailField(name: name, text: text).focused($isTyping)
     }
 
-    private func find() async {
-        isTyping = false
-        isBusy = true
-        defer { isBusy = false }
-        problem = nil
-        let song = MusicBrainz.Song(
+    private var song: MusicBrainz.Song {
+        MusicBrainz.Song(
             title: edit.title, artist: edit.artist, album: edit.album, disc: Int(disc) ?? 1, number: Int(number) ?? 0, duration: track.duration,
             tags: library.importedFile(track).flatMap(FLACFile.init(url:))?.tags ?? [:]
         )
-        do {
-            let exact = isExact ? nil : try await MusicBrainz.exact(song)
-            matches = if let exact { [exact] } else { try await MusicBrainz.find(song) }
-            isExact = exact != nil
-        } catch { if !Task.isCancelled { problem = error.localizedDescription } }
-    }
-
-    private func use(_ match: MusicBrainz.Match) async {
-        chosen = match.id
-        (edit.title, edit.artist, edit.album, edit.albumArtist) = (match.title, match.artist, match.album, match.albumArtist)
-        number = match.number > 0 ? "\(match.number)" : ""
-        disc = "\(match.disc)"
-        isBusy = true
-        defer { isBusy = false }
-        if let found = await MusicBrainz.cover(match), UIImage(data: found) != nil { cover = found }
     }
 
     private func save() {
@@ -161,6 +132,67 @@ private struct MatchRow: View {
     }
 }
 
+private extension MusicBrainz {
+    static let note = "It's often busy, so this can take up to a minute. The cover is from the Cover Art Archive, or from TheAudioDB if it has none."
+}
+
+private struct MatchSection: View {
+    @Binding var isBusy: Bool
+    @Binding var search: Task<Void, Never>?
+    @Binding var cover: Data?
+    var canSearch = true
+    var isAlbum = false
+    let note: String
+    let song: () -> MusicBrainz.Song
+    let use: (MusicBrainz.Match) -> Void
+    @State private var matches: [MusicBrainz.Match]?
+    @State private var chosen: String?
+    @State private var isExact = false
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            Button(isBusy ? "Looking…" : isExact ? "Look for other matches" : "Find on MusicBrainz") { search = Task { await find() } }
+                .disabled(isBusy || !canSearch).tint(.blue)
+            if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
+            if let matches, matches.isEmpty {
+                Text(isAlbum ? "No matches." : "No matches. Correct the title or artist and try again.").font(.mono(.footnote)).foregroundStyle(.secondary)
+            }
+            ForEach((matches ?? []).prefix(15)) { match in
+                Button { Task { await pick(match) } } label: {
+                    MatchRow(title: isAlbum ? match.album : match.title, details: isAlbum ? [match.albumArtist, match.year] : [match.artist, match.album, match.year],
+                             isChosen: match.id == chosen)
+                }
+            }
+        } footer: { Text(note) }
+        .listRowBackground(Color.white.opacity(0.08))
+    }
+
+    private func find() async {
+        isBusy = true
+        defer { isBusy = false }
+        problem = nil
+        let song = song()
+        do {
+            let exact = isExact ? nil : try await MusicBrainz.exact(song)
+            if let exact { matches = [exact] } else {
+                let found = try await MusicBrainz.find(song)
+                var seen: Set<String> = []
+                matches = isAlbum ? found.filter { seen.insert($0.release).inserted } : found
+            }
+            isExact = exact != nil
+        } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    }
+
+    private func pick(_ match: MusicBrainz.Match) async {
+        chosen = match.id
+        use(match)
+        isBusy = true
+        defer { isBusy = false }
+        if let found = await MusicBrainz.cover(match), UIImage(data: found) != nil { cover = found }
+    }
+}
+
 struct AlbumEditView: View {
     @Environment(Library.self) private var library
     @Environment(Soulseek.self) private var soulseek
@@ -168,13 +200,9 @@ struct AlbumEditView: View {
     @State private var title: String
     @State private var artist: String
     @State private var cover: Data?
-    @State private var matches: [MusicBrainz.Match]?
-    @State private var chosen: String?
     @State private var isBusy = false
     @State private var isLoading = false
     @State private var search: Task<Void, Never>?
-    @State private var isExact = false
-    @State private var problem: String?
     let album: Album
 
     init(album: Album) {
@@ -201,17 +229,9 @@ struct AlbumEditView: View {
                     DetailField(name: "Artist", text: $artist)
                 } footer: { Text(scope) }
                 .listRowBackground(Color.white.opacity(0.08))
-                Section {
-                    Button(isBusy ? "Looking…" : isExact ? "Look for other matches" : "Find on MusicBrainz") { search = Task { await find() } }.disabled(isBusy).tint(.blue)
-                    if let problem { Text(problem).font(.mono(.footnote)).foregroundStyle(.red) }
-                    if let matches, matches.isEmpty { Text("No matches.").font(.mono(.footnote)).foregroundStyle(.secondary) }
-                    ForEach((matches ?? []).prefix(15)) { match in
-                        Button { Task { await use(match) } } label: {
-                            MatchRow(title: match.album, details: [match.albumArtist, match.year], isChosen: match.id == chosen)
-                        }
-                    }
-                } footer: { Text("Sends the details of the first song to MusicBrainz. It's often busy, so this can take up to a minute. The cover is from the Cover Art Archive, or from TheAudioDB if it has none.") }
-                .listRowBackground(Color.white.opacity(0.08))
+                MatchSection(isBusy: $isBusy, search: $search, cover: $cover, isAlbum: true, note: "Sends the details of the first song to MusicBrainz. \(MusicBrainz.note)") { song } use: {
+                    (title, artist) = ($0.album, $0.albumArtist)
+                }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
@@ -241,31 +261,12 @@ struct AlbumEditView: View {
         return count == album.tracks.count ? songs : songs + " Songs from your server stay as they are."
     }
 
-    private func find() async {
-        isBusy = true
-        defer { isBusy = false }
-        problem = nil
+    private var song: MusicBrainz.Song {
         let first = album.tracks.first { $0.importedPath != nil } ?? album.tracks[0]
-        let song = MusicBrainz.Song(
+        return MusicBrainz.Song(
             // The album's artist can be "Various Artists", so the song's own is used unless you changed it.
             title: first.title, artist: artist == album.artist ? first.artist : artist, album: title, disc: first.disc, number: first.number, duration: first.duration,
             tags: library.importedFile(first).flatMap(FLACFile.init(url:))?.tags ?? [:]
         )
-        do {
-            let exact = isExact ? nil : try await MusicBrainz.exact(song)
-            if let exact { matches = [exact] } else {
-                var seen: Set<String> = []
-                matches = try await MusicBrainz.find(song).filter { seen.insert($0.release).inserted }
-            }
-            isExact = exact != nil
-        } catch { if !Task.isCancelled { problem = error.localizedDescription } }
-    }
-
-    private func use(_ match: MusicBrainz.Match) async {
-        chosen = match.id
-        (title, artist) = (match.album, match.albumArtist)
-        isBusy = true
-        defer { isBusy = false }
-        if let found = await MusicBrainz.cover(match), UIImage(data: found) != nil { cover = found }
     }
 }

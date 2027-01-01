@@ -75,7 +75,6 @@ struct Lyrics: Codable, Hashable {
         return words
     }
 
-    /// With a line for each long stretch of music.
     func withBreaks() -> Lyrics {
         guard isSynced else { return self }
         let shortest = 10.0
@@ -106,7 +105,7 @@ extension Lyrics {
     static let onlineKey = "onlineLyrics"
 
     private static func file(for track: Track) -> URL {
-        Storage.lyrics.appending(path: SHA256.hash(data: Data(track.id.utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+        Storage.lyrics.appending(path: SHA256.hash(data: Data(track.id.utf8)).hex + ".json")
     }
 
     func save(for track: Track) throws { try JSONEncoder().encode(self).write(to: Self.file(for: track), options: .atomic) }
@@ -142,7 +141,6 @@ extension Lyrics {
         return result ?? old
     }
 
-    /// The same lyrics with a time for each word, or nil if there's nothing better.
     @concurrent static func timed(_ lyrics: Lyrics?, for track: Track) async -> Lyrics? {
         guard lyrics?.hasWords != true, lyrics?.lacksWords != true, lyrics?.lines.isEmpty != true, track.duration >= 1,
               UserDefaults.standard.object(forKey: onlineKey) as? Bool ?? true, let key = Paxsenix.key else { return nil }
@@ -233,8 +231,7 @@ enum LRCLIB {
     private static func fetch<Value: Decodable>(_ type: Value.Type, _ path: String, _ query: [String: String]) async throws -> Value? {
         var parts = URLComponents(string: "https://lrclib.net/api/\(path)")!
         parts.queryItems = query.map { URLQueryItem(name: $0, value: $1) }
-        // URLComponents leaves "+" alone, and servers read it as a space.
-        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
+        parts.percentEncodedQuery = parts.queryWithEscapedPlus
         let (data, response) = try await URLSession.shared.data(for: Online.request(parts.url!, timeout: 15))
         let status = (response as? HTTPURLResponse)?.statusCode
         if status == 404 { return nil }

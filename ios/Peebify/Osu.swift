@@ -70,7 +70,7 @@ enum Osu {
             guard track.genres == [genre], let name = names[track.id] else { return track }
             var named = track
             named.source = name.source.flatMap { $0.isEmpty ? nil : $0 }
-            (named.artist, named.title, named.artists) = originals ? (name.artist, name.title, nil) : (track.albumArtist ?? track.artist, track.album, nil)
+            (named.artist, named.title, named.artists) = originals ? (name.artist, name.title, nil) : (track.albumArtist, track.album, nil)
             return named
         }
     }

@@ -19,7 +19,7 @@ enum Storage {
     static let library = URL.applicationSupportDirectory.appending(path: "library.json")
 
     static func original(_ path: String) -> URL {
-        let name = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+        let name = SHA256.hash(data: Data(path.utf8)).hex
         return URL.applicationSupportDirectory.appending(path: "Originals/" + name)
     }
 
@@ -151,4 +151,8 @@ enum Artwork {
         defer { loading[coverID] = nil }
         return await task.value
     }
+}
+
+extension Sequence<UInt8> {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
 }

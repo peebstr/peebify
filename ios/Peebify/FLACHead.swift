@@ -40,6 +40,13 @@ struct FLACHead {
     /// Includes a checksum of the sound, so it tells songs apart.
     var streamInfo: Data { blocks[0].body }
 
+    /// Compares the sound itself, because some encoders leave its checksum out.
+    static func haveSameSound(_ one: URL, _ other: URL) -> Bool {
+        guard let first = try? Data(contentsOf: one, options: .alwaysMapped), let second = try? Data(contentsOf: other, options: .alwaysMapped),
+              let head = try? FLACHead(first), let otherHead = try? FLACHead(second) else { return false }
+        return first.dropFirst(head.size) == second.dropFirst(otherHead.size)
+    }
+
     func bytes() throws -> Data {
         var data = prefix + Data("fLaC".utf8)
         for (index, block) in blocks.enumerated() {

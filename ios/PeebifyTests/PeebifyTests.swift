@@ -127,6 +127,9 @@ final class PeebifyTests: XCTestCase {
         try flac(rate: 48000, bits: 24, samples: 48000, tags: ["TITLE=Changed"]).write(to: root.appending(path: "Album/1.flac"))
         let changed = await Importer.scan(root, known: known)
         XCTAssertEqual(changed["Album/1.flac"]?.track.title, "Changed")
+        XCTAssertEqual(try Importer.copy([album], to: root), 0, "only its tags were edited")
+        try (flac(rate: 48000, bits: 24, samples: 48000) + Data([1])).write(to: root.appending(path: "Album/1.flac"))
+        XCTAssertEqual(try Importer.copy([album], to: root), 1, "another song with the same name")
     }
 
     func testSearchFindsSongsByAlbumArtist() {
@@ -254,7 +257,7 @@ final class PeebifyTests: XCTestCase {
 
     func testArtistsSavedByOlderVersionsAreFetchedAgain() throws {
         let name = "Test-\(UUID().uuidString)"
-        let file = Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+        let file = Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).hex + ".json")
         defer { try? FileManager.default.removeItem(at: file) }
         try Data(#"{"text":"Old","photo":"AQ=="}"#.utf8).write(to: file)
         let old = try XCTUnwrap(ArtistInfo.saved(name))
@@ -265,7 +268,7 @@ final class PeebifyTests: XCTestCase {
 
     @MainActor func testKeepsAnOldArtistWhenNothingAnswers() async throws {
         let name = "Test-\(UUID().uuidString)"
-        let file = Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+        let file = Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).hex + ".json")
         UserDefaults.standard.set(false, forKey: ArtistInfo.onlineKey)
         defer {
             UserDefaults.standard.removeObject(forKey: ArtistInfo.onlineKey)
@@ -461,7 +464,7 @@ final class PeebifyTests: XCTestCase {
     func testAcceptedLyricsAreKept() async throws {
         let id = "Test-\(UUID().uuidString)"
         let song = track(id)
-        let file = Storage.lyrics.appending(path: SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+        let file = Storage.lyrics.appending(path: SHA256.hash(data: Data(id.utf8)).hex + ".json")
         defer { try? FileManager.default.removeItem(at: file) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         try Lyrics(text: "[00:01.00]未来《あす》が").save(for: song)

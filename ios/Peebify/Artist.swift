@@ -32,7 +32,7 @@ struct ArtistInfo: Codable, Equatable {
     @MainActor private static var unknown: Set<String> = []
 
     private static func file(_ name: String) -> URL {
-        Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).map { String(format: "%02x", $0) }.joined() + ".json")
+        Storage.artists.appending(path: SHA256.hash(data: Data(name.lowercased().utf8)).hex + ".json")
     }
 
     static func saved(_ name: String) -> ArtistInfo? {

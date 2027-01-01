@@ -1,6 +1,5 @@
 import Foundation
 
-/// Apple Music's lyrics, which often have a time for each word.
 enum Paxsenix {
     struct Song: Decodable {
         let trackId: Int
@@ -83,7 +82,7 @@ enum Paxsenix {
         let artist = track.artist.replacing(/[\(\[]?\b(feat|ft)\b.*/.ignoresCase(), with: "")
         var parts = URLComponents(string: "https://itunes.apple.com/search")!
         parts.queryItems = [.init(name: "term", value: "\(track.title) \(artist)"), .init(name: "entity", value: "song"), .init(name: "limit", value: "10")]
-        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
+        parts.percentEncodedQuery = parts.queryWithEscapedPlus
         let songs = try JSONDecoder().decode(Songs.self, from: try await Online.data(Online.request(parts.url!, timeout: 15))).results
         guard let (song, isSure) = match(songs, track), isSure || known != nil, let found = try await lyrics(String(song.trackId), key: key),
               isSure || known.map({ isSame(found, $0) }) == true else { return nil }

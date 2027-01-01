@@ -20,7 +20,7 @@ enum Importer {
                 if FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) {
                     if FileManager.default.contentsEqual(
                         atPath: file.path(percentEncoded: false), andPath: target.path(percentEncoded: false)
-                    ) { continue }
+                    ) || FLACHead.haveSameSound(file, target) { continue }
                     target = target.deletingPathExtension()
                         .appendingPathExtension(UUID().uuidString.prefix(8) + "." + file.pathExtension)
                 }
@@ -98,7 +98,7 @@ enum Importer {
             track.bitRate = Int(Double(size) * 8 / track.duration / 1000)
         }
         if let picture {
-            let id = "import-" + SHA256.hash(data: picture).prefix(12).map { String(format: "%02x", $0) }.joined()
+            let id = "import-" + SHA256.hash(data: picture).prefix(12).hex
             let target = Storage.artworkFile(id)
             if !FileManager.default.fileExists(atPath: target.path(percentEncoded: false)) {
                 try? picture.write(to: target, options: .atomic)

@@ -283,6 +283,23 @@ final class PlaylistTests: XCTestCase {
         XCTAssertNil(library.playlists[id], "another server starts without them")
     }
 
+    func testLoadsTheNewServerWhenChangedDuringASync() async throws {
+        try await connect("NAVIDROME_SLOW")
+        try await setSpeed("0")
+        let old = server!, library = Library()
+        defer { library.signOut() }
+        try await connect()
+        try await setSpeed("3000")
+        UserDefaults.standard.removeObject(forKey: "libraryVersion")
+        try await library.signIn(old)
+        try await until("the old server is loading") { library.isSyncing }
+        try await library.signIn(server)
+        XCTAssertTrue(library.isSyncing, "the old server is still loading")
+        try await setSpeed("0")
+        try await until("the new server is loaded") { library.hasSynced && !library.isSyncing }
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "libraryVersion")?.contains(server.url.absoluteString), true)
+    }
+
     func testServerOrderKeepsPhoneOnlySongsInPlace() {
         XCTAssertEqual(Playlist.merged(server: ["b", "a", "c"], local: ["import:0", "a", "import:1", "import:2", "b"]),
                        ["import:0", "b", "a", "import:1", "import:2", "c"])

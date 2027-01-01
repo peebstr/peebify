@@ -46,7 +46,6 @@ enum LatinSearch {
             .map { ($0.0, $0.1) }
     }
 
-    /// Every reading, each starting with "|".
     static func latin(_ text: String) -> String {
         guard !isPlain(text) else { return "" }
         if let read = known.withLock({ $0.read[text] }) { return read }

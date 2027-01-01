@@ -26,7 +26,7 @@ struct Server: Codable, Equatable {
 
     func endpoint(_ name: String, _ query: [String: String] = [:]) -> URL {
         let salt = UUID().uuidString
-        let token = Insecure.MD5.hash(data: Data((password + salt).utf8)).map { String(format: "%02x", $0) }.joined()
+        let token = Insecure.MD5.hash(data: Data((password + salt).utf8)).hex
         let account = ["u": user, "t": token, "s": salt, "v": "1.16.1", "c": "Peebify", "f": "json"]
         return url.appending(path: "rest/\(name).view").appending(
             queryItems: account.merging(query) { $1 }.map { URLQueryItem(name: $0, value: $1) }
@@ -63,7 +63,6 @@ struct Server: Codable, Equatable {
 
     func libraries() async throws -> [Reply.Library] { try await call("getMusicFolders", timeout: 10).musicFolders?.musicFolder ?? [] }
 
-    /// What Peebify's Navidrome plugin says about an osu! song.
     func osuName(_ id: String) async throws -> Osu.Name? {
         let replies = try await call("getLyricsBySongId", ["id": id], timeout: 10).lyricsList?.structuredLyrics ?? []
         guard let found = replies.first, found.isBlank, let artist = found.displayArtist, let title = found.displayTitle, !title.isBlank, artist != Osu.various else { return nil }
@@ -106,15 +105,9 @@ struct Server: Codable, Equatable {
 
     /// Navidrome's own API, because the Subsonic one only has these names if the server is set to prefer them.
     func latinArtists() async throws -> [String: String] {
-        struct Login: Decodable { let token: String }
         struct Artist: Decodable { let name: String, sortArtistName: String? }
-        var login = URLRequest(url: url.appending(path: "auth/login"), timeoutInterval: 10)
-        login.httpMethod = "POST"
-        login.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        login.httpBody = try JSONEncoder().encode(["username": user, "password": password])
-        let token = try JSONDecoder().decode(Login.self, from: try await Self.session.data(for: login).0).token
         var list = URLRequest(url: url.appending(path: "api/artist"), timeoutInterval: 30)
-        list.setValue("Bearer \(token)", forHTTPHeaderField: "X-ND-Authorization")
+        list.setValue("Bearer \(try await webToken())", forHTTPHeaderField: "X-ND-Authorization")
         let artists = try JSONDecoder().decode([Artist].self, from: try await Self.session.data(for: list).0)
         return Dictionary(artists.compactMap { artist in artist.sortArtistName.map { (artist.name, $0) } }) { first, _ in first }
     }
@@ -157,7 +150,6 @@ struct Server: Codable, Equatable {
 
     func deletePlaylist(_ id: String) async throws { _ = try await call("deletePlaylist", ["id": id], timeout: 10) }
 
-    /// Subsonic has no way to change a cover, so this logs in to Navidrome's own API.
     func webToken() async throws -> String {
         guard canSendPassword else { throw Failure.rejected("This needs an https address, because it sends your password.") }
         struct Login: Decodable { let token: String }
@@ -169,6 +161,7 @@ struct Server: Codable, Equatable {
         return login.token
     }
 
+    /// Navidrome's own API, because Subsonic has no way to change a cover.
     func setCover(_ playlist: String, _ picture: Data?, token: String) async throws {
         var request = URLRequest(url: url.appending(path: "api/playlist/\(playlist)/image"), timeoutInterval: 60)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "X-ND-Authorization")
@@ -235,7 +228,7 @@ struct Server: Codable, Equatable {
             parts.queryItems = form.map { URLQueryItem(name: $0, value: $1) }
             request.httpMethod = "POST"
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            request.httpBody = Data((parts.percentEncodedQuery ?? "").replacing("+", with: "%2B").utf8)
+            request.httpBody = Data((parts.queryWithEscapedPlus ?? "").utf8)
         }
         let session = alone ? URLSession(configuration: .ephemeral) : Self.session
         defer { if alone { session.finishTasksAndInvalidate() } }

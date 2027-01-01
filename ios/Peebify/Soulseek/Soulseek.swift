@@ -102,7 +102,7 @@ final class Soulseek {
     @ObservationIgnored private var heard = ContinuousClock.now
     private static let enough = 20_000
     @ObservationIgnored private var visitors = 0
-    /// People with search results who couldn't connect here. Popular searches bring thousands.
+    /// Popular searches bring thousands.
     @ObservationIgnored private var callers: [Caller] = []
 
     @ObservationIgnored private var prefix: Data?
@@ -261,7 +261,7 @@ final class Soulseek {
         login.add(account.password)
         // 177 is the number set aside for clients in development.
         login.add(UInt32(177))
-        login.add(Insecure.MD5.hash(data: Data((account.user + account.password).utf8)).map { String(format: "%02x", $0) }.joined())
+        login.add(Insecure.MD5.hash(data: Data((account.user + account.password).utf8)).hex)
         login.add(UInt32(1))
         try await link.send(login.framed)
 
@@ -849,7 +849,7 @@ final class Soulseek {
     }
 
     private static func partial(_ find: Find) -> URL {
-        let name = SHA256.hash(data: Data(find.id.utf8)).map { String(format: "%02x", $0) }.joined()
+        let name = SHA256.hash(data: Data(find.id.utf8)).hex
         return Storage.incoming.appending(path: name)
     }
 

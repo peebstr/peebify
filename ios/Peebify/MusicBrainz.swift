@@ -108,7 +108,7 @@ enum MusicBrainz {
     private static func get(_ path: String, _ items: [URLQueryItem]) async throws -> Data? {
         var parts = URLComponents(string: "https://musicbrainz.org/ws/2/" + path)!
         parts.queryItems = items + [.init(name: "fmt", value: "json")]
-        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
+        parts.percentEncodedQuery = parts.queryWithEscapedPlus
         let request = Online.request(parts.url!, timeout: 15)
         // Most searches are refused when all its users together ask too much.
         for _ in 0..<15 {

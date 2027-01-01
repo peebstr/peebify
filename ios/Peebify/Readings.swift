@@ -1,7 +1,6 @@
 import Foundation
 
 extension Lyrics {
-    /// `運命《さだめ》` and `未来(あす)` with only the kanji to show, and with only the kana to romanize.
     var readings: (shown: Lyrics, sung: Lyrics) {
         let both = lines.map(\.readings)
         var shown = self, sung = self

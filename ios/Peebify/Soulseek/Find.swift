@@ -33,7 +33,7 @@ struct Find: Identifiable, Hashable, Codable {
         return bitRate > 0 ? "\(format) \(bitRate)" : format
     }
 
-    /// Recorded from a record. "LP" alone can be part of an album's name.
+    /// "LP" alone can be part of an album's name.
     var isVinyl: Bool {
         let words = path.lowercased().split { !$0.isLetter }
         return words.contains("vinyl") || words.contains("needledrop") || (sampleRate > 48000 && words.contains("lp"))
@@ -69,7 +69,7 @@ struct Find: Identifiable, Hashable, Codable {
             .map(\.find)
     }
 
-    /// Where a download is saved. Names come from strangers, so nothing in them may leave the folder.
+    /// Names come from strangers, so nothing in them may leave the folder.
     var safePath: String {
         let base = Self.clean((name as NSString).deletingPathExtension)
         let folder = Self.clean(folder)

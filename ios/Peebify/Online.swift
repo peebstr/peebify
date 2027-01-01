@@ -25,7 +25,7 @@ enum AudioDB {
         // 123 is the key it gives everyone. It allows 30 requests a minute.
         var parts = URLComponents(string: "https://www.theaudiodb.com/api/v1/json/123/\(page).php")!
         parts.queryItems = [URLQueryItem(name: query.name, value: query.value)]
-        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
+        parts.percentEncodedQuery = parts.queryWithEscapedPlus
         return try JSONDecoder().decode(type, from: try await Online.data(URLRequest(url: parts.url!, timeoutInterval: 15)))
     }
 }
@@ -41,4 +41,9 @@ actor Pace {
         next = turn + gap
         try await Task.sleep(until: turn)
     }
+}
+
+extension URLComponents {
+    /// It leaves "+" alone, and servers read that as a space.
+    var queryWithEscapedPlus: String? { percentEncodedQuery?.replacing("+", with: "%2B") }
 }

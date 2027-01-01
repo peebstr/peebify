@@ -303,7 +303,10 @@ final class Library {
     func sync(force: Bool = false) async {
         guard let server, !isSyncing else { return }
         isSyncing = true
-        defer { (isSyncing, hasSynced) = (false, true) }
+        defer {
+            (isSyncing, hasSynced) = (false, server == self.server)
+            if server != self.server { Task { await sync() } }
+        }
         do {
             try await server.check()
             let version = try await server.libraryVersion()
@@ -324,7 +327,7 @@ final class Library {
                 for song in songs { counts.songs[song.id] = song.plays }
                 counts.seen = songs.compactMap(\.played).max() ?? .distantPast
                 plays = counts
-                if server.canSendPassword, let artists = try? await server.latinArtists(), server == self.server { 
+                if let artists = try? await server.latinArtists(), server == self.server {
                     LatinSearch.learn(artists)
                     orders = [:]
                     revision += 1
@@ -339,7 +342,7 @@ final class Library {
             await syncPlaylists()
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
-        } catch let error as Server.Failure {
+        } catch let error as Server.Failure where server == self.server {
             isOnline = false
             notice = Notice("Your server refused", error)
         } catch {
@@ -487,7 +490,7 @@ final class Library {
     }
 
     private func saveCover(_ cover: Data) -> String? {
-        let id = "edit-" + SHA256.hash(data: cover).prefix(12).map { String(format: "%02x", $0) }.joined()
+        let id = "edit-" + SHA256.hash(data: cover).prefix(12).hex
         do {
             try cover.write(to: Storage.artworkFile(id), options: .atomic)
             return id

@@ -34,8 +34,6 @@ struct Outbox: Codable, Equatable {
         return true
     }
 
-    var isEmpty: Bool { favorites.isEmpty && plays.isEmpty }
-
     func merged(server: Set<String>, local: Set<String>) -> Set<String> {
         let changed = favorites.filter { $0.value }.keys
         return server.filter { favorites[$0] == nil }.union(changed).union(local.filter(Track.isImported))

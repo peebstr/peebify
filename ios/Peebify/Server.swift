@@ -282,16 +282,23 @@ struct Server: Codable, Equatable {
         struct LyricsList: Decodable { let structuredLyrics: [Text]? }
         struct Text: Decodable {
             struct Line: Decodable { let start: Double?; let value: String }
+            struct Cue: Decodable {
+                let start, end: Double?
+                let value: String
+                let byteStart, byteEnd: Int?
+            }
             struct Cues: Decodable {
                 let index: Int
-                let value: String?
+                let value, agentId: String?
                 let end: Double?
-                let cue: [Line]?
+                let cue: [Cue]?
             }
+            struct Agent: Decodable { let id: String, role: String? }
             let synced: Bool
             let offset: Double?
             let line: [Line]?
             let cueLine: [Cues]?
+            let agents: [Agent]?
             let kind, displayArtist, displayTitle: String?
             var isBlank: Bool { (line ?? []).allSatisfy { $0.value.isBlank } }
         }
@@ -315,13 +322,34 @@ extension Server.Reply.Text {
     var asLyrics: Lyrics? {
         guard let line, !isBlank else { return nil }
         func seconds(_ start: Double) -> Double { max(0, (start - (offset ?? 0)) / 1000) }
+        let backing = Set((agents ?? []).filter { $0.role == "bg" }.map(\.id))
         return Lyrics(lines: line.enumerated().map { place, row in
+            let next = line.dropFirst(place + 1).first?.start
+            func words(_ cues: Cues?) -> [Lyrics.Word] {
+                let cues = cues?.cue ?? []
+                return Lyrics.words(cues.enumerated().map { place, cue in
+                    // Cues from TTML leave out the space between words.
+                    let isApart = cues.dropFirst(place + 1).first?.byteStart.flatMap { start in cue.byteEnd.map { start > $0 + 1 } } == true
+                    return (seconds(cue.start ?? row.start ?? 0), cue.value + (isApart ? " " : ""))
+                })
+            }
+            let all = synced ? (cueLine ?? []).filter { $0.index == place } : []
+            let leads = all.filter { !backing.contains($0.agentId ?? "") }
+            let background = all.filter { backing.contains($0.agentId ?? "") }.compactMap { cues -> Lyrics.Line? in
+                let words = words(cues)
+                guard let first = words.first else { return nil }
+                // Navidrome uses the next line's start when the file has no end.
+                return Lyrics.Line(time: first.time, text: words.map(\.text).joined(), words: words, end: cues.cue?.last?.end.flatMap { $0 == next ? nil : seconds($0) })
+            }
+            let echo = background.map(\.text).joined(separator: " ")
             // Each singer can have cues of their own for part of a line.
-            let cues = synced ? cueLine?.first { $0.index == place && $0.value == row.value } : nil
-            // Navidrome uses the next line's start when the file has no end.
-            let end = cues?.end.flatMap { end in line.dropFirst(place + 1).first?.start.flatMap { end < $0 ? seconds(end) : nil } }
-            let words = Lyrics.words((cues?.cue ?? []).map { (seconds($0.start ?? row.start ?? 0), $0.value) })
-            return Lyrics.Line(time: synced ? seconds(row.start ?? 0) : nil, text: words.isEmpty ? row.value : words.map(\.text).joined(), words: words.isEmpty ? nil : words, end: words.isEmpty ? nil : end)
+            let splits = !background.isEmpty && (leads.count == 1 || leads.isEmpty && row.value.hasSuffix(echo))
+            let cues = splits ? leads.first : leads.first { $0.value == row.value }
+            // With background vocals, the line ends when they do.
+            let end = (splits ? cues?.cue?.last?.end : cues?.end).flatMap { end in next.flatMap { end < $0 ? seconds(end) : nil } }
+            let sung = words(cues)
+            let text = !sung.isEmpty ? sung.map(\.text).joined() : splits ? row.value.dropLast(echo.count).trimmingCharacters(in: .whitespaces) : row.value
+            return Lyrics.Line(time: synced ? seconds(row.start ?? 0) : nil, text: text, words: sung.isEmpty ? nil : sung, end: sung.isEmpty ? nil : end, background: splits ? background : nil)
         })
     }
 }

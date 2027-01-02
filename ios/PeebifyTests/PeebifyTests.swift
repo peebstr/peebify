@@ -328,17 +328,68 @@ final class PeebifyTests: XCTestCase {
         func lyrics(_ type: String) throws -> Lyrics? {
             let json = """
             {"type":"\(type)","content":[{"timestamp":1000,"text":[{"text":"비밀이","timestamp":1000,"part":true},{"text":"야","timestamp":1500,"part":false},{"text":"oh","timestamp":2000,"part":false}],
-            "backgroundText":[{"text":"la","timestamp":1800,"part":false},{"text":"la","timestamp":2100,"part":false}]}]}
+            "backgroundText":[{"text":"la","timestamp":1800,"part":false},{"text":"la","timestamp":2100,"endtime":4000,"part":false}]}]}
             """
             return try JSONDecoder().decode(Paxsenix.Reply.self, from: Data(json.utf8)).lyrics
         }
         let line = try XCTUnwrap(lyrics("Syllable")?.lines.first)
-        XCTAssertEqual(line.text, "비밀이야 oh (la la)")
-        XCTAssertEqual(line.words?.map(\.time), [1, 1.5, 2, 1.8, 2.1])
+        XCTAssertEqual(line.text, "비밀이야 oh")
+        XCTAssertEqual(line.words?.map(\.time), [1, 1.5, 2])
+        XCTAssertEqual(line.background, [.init(time: 1.8, text: "la la", words: [.init(time: 1.8, text: "la "), .init(time: 2.1, text: "la")], end: 4)])
+        XCTAssertEqual(try lyrics("Line")?.lines[0].background, [.init(time: 1, text: "la la", end: 4)])
         XCTAssertEqual(line.words?.map(\.text).joined(), line.text)
         XCTAssertNil(try XCTUnwrap(lyrics("Line")).lines[0].words)
         XCTAssertNil(try lyrics("None"))
         XCTAssertEqual(try JSONDecoder().decode(Lyrics.self, from: Data(#"{"lines":[{"time":1,"text":"saved before"}]}"#.utf8)), Lyrics(text: "[00:01.00]saved before"))
+    }
+
+    func testBackgroundVocalsKeepTheirOwnTimes() async {
+        let lyrics = Lyrics(text: "[bg:<00:01.00>lost]\n[00:10.00]<00:10.00>Main<00:11.00>\n[bg:<00:10.80>사<00:11.10>랑 <00:11.50>oh<00:14.40>]\n[00:12.00]<00:12.00>Next<00:13.00>\n[00:24.00]End")
+        let vocals = Lyrics.Line(time: 10.8, text: "사랑 oh", words: [.init(time: 10.8, text: "사"), .init(time: 11.1, text: "랑 "), .init(time: 11.5, text: "oh")], end: 14.4)
+        XCTAssertEqual(lyrics.lines.map(\.background), [[vocals], nil, nil])
+        XCTAssertEqual(lyrics.lines[0].text, "Main")
+        XCTAssertEqual(lyrics.index(at: 14), 1)
+        XCTAssertEqual(lyrics.background(at: 10.2), [])
+        XCTAssertEqual(lyrics.background(at: 10.4), [vocals], "fades in before the first word")
+        XCTAssertEqual(lyrics.background(at: 14), [vocals], "goes on during the next line")
+        XCTAssertEqual(lyrics.background(at: 14.4), [])
+        XCTAssertEqual(lyrics.withBreaks().lines.filter(\.isBreak).count, 0, "the vocals end less than 10 seconds before the last line")
+        XCTAssertEqual(lyrics.readings.shown, lyrics)
+        let latin = await Romanizer.lines(lyrics)
+        XCTAssertEqual(latin.map { $0?.background?.map(\.text) }, [["sarang oh"], nil, nil])
+        let moved = Lyrics(text: "[offset:+500]\n[00:01.00][00:09.00]<00:01.00>Again\n[bg:<00:02.00>oh<00:03.00>]")
+        XCTAssertEqual(moved.lines.map { $0.background?.first?.time }, [1.5, 9.5])
+        XCTAssertEqual(moved.lines.map { $0.background?.first?.end }, [2.5, 10.5])
+    }
+
+    func testSavedLyricsAreAskedForBackgroundVocalsOnce() async throws {
+        let id = "Test-\(UUID().uuidString)", song = track(id)
+        let file = Storage.lyrics.appending(path: SHA256.hash(data: Data(id.utf8)).hex + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(#"{"lines":[{"time":1,"text":"Hey (oh)","words":[{"time":1,"text":"Hey "},{"time":1.5,"text":"(oh)"}]}]}"#.utf8).write(to: file)
+        let old = try await Lyrics.find(song, file: nil, server: nil)
+        XCTAssertEqual(old?.mayHideBackground, true)
+        try old?.save(for: song)
+        let marked = try await Lyrics.find(song, file: nil, server: nil)
+        XCTAssertEqual(marked?.mayHideBackground, false)
+        XCTAssertEqual(marked?.lines, old?.lines)
+        XCTAssertFalse(Lyrics(text: "[00:01.00]Hey (oh)").mayHideBackground)
+    }
+
+    func testDecodesServerBackgroundVocals() throws {
+        // From Navidrome 0.66: LRC, then TTML.
+        let lrc = #"{"kind":"main","synced":true,"agents":[{"id":"main","role":"main"},{"id":"__nd_bg__|main","role":"bg"}],"line":[{"start":10000,"value":"Main words background"},{"start":12000,"value":"No end (ooh)"},{"start":30000,"value":"Plain lead bg only"}],"cueLine":[{"index":0,"end":14400,"value":"Main words","agentId":"main","cue":[{"start":10000,"end":10500,"byteStart":0,"byteEnd":4,"value":"Main "},{"start":10500,"end":11200,"byteStart":5,"byteEnd":9,"value":"words"}]},{"index":0,"end":14400,"value":"background","agentId":"__nd_bg__|main","cue":[{"start":10800,"end":11100,"byteStart":0,"byteEnd":3,"value":"back"},{"start":11100,"end":14400,"byteStart":4,"byteEnd":9,"value":"ground"}]},{"index":1,"end":30000,"value":"No end","agentId":"main","cue":[{"start":12000,"end":12500,"byteStart":0,"byteEnd":2,"value":"No "},{"start":12500,"end":30000,"byteStart":3,"byteEnd":5,"value":"end"}]},{"index":1,"end":30000,"value":"(ooh)","agentId":"__nd_bg__|main","cue":[{"start":12800,"end":30000,"byteStart":0,"byteEnd":4,"value":"(ooh)"}]},{"index":2,"end":32000,"value":"Plain lead bg only","agentId":"__nd_bg__|main","cue":[{"start":31000,"end":31500,"byteStart":11,"byteEnd":13,"value":"bg "},{"start":31500,"end":32000,"byteStart":14,"byteEnd":17,"value":"only"}]}]}"#
+        XCTAssertEqual(try JSONDecoder().decode(Server.Reply.Text.self, from: Data(lrc.utf8)).asLyrics?.lines, [
+            .init(time: 10, text: "Main words", words: [.init(time: 10, text: "Main "), .init(time: 10.5, text: "words")], end: 11.2,
+                  background: [.init(time: 10.8, text: "background", words: [.init(time: 10.8, text: "back"), .init(time: 11.1, text: "ground")], end: 14.4)]),
+            .init(time: 12, text: "No end", words: [.init(time: 12, text: "No "), .init(time: 12.5, text: "end")],
+                  background: [.init(time: 12.8, text: "(ooh)", words: [.init(time: 12.8, text: "(ooh)")])]),
+            .init(time: 30, text: "Plain lead", background: [.init(time: 31, text: "bg only", words: [.init(time: 31, text: "bg "), .init(time: 31.5, text: "only")], end: 32)]),
+        ])
+        let ttml = #"{"kind":"main","synced":true,"agents":[{"id":"v1","role":"main"},{"id":"__nd_bg__|v1","role":"bg"}],"line":[{"start":10000,"value":"Main words (back)"},{"start":20000,"value":"(only bg)"}],"cueLine":[{"index":0,"value":"Main words","agentId":"v1","cue":[{"start":10000,"end":10500,"byteStart":0,"byteEnd":3,"value":"Main"},{"start":10500,"end":11200,"byteStart":5,"byteEnd":9,"value":"words"}]},{"index":0,"value":"(back)","agentId":"__nd_bg__|v1","cue":[{"start":10800,"end":14400,"byteStart":0,"byteEnd":5,"value":"(back)"}]},{"index":1,"value":"(only bg)","agentId":"__nd_bg__|v1","cue":[{"start":20000,"end":21000,"byteStart":0,"byteEnd":4,"value":"(only"},{"start":21000,"end":22000,"byteStart":6,"byteEnd":8,"value":"bg)"}]}]}"#
+        let lines = try XCTUnwrap(JSONDecoder().decode(Server.Reply.Text.self, from: Data(ttml.utf8)).asLyrics?.lines)
+        XCTAssertEqual(lines.map(\.text), ["Main words", ""])
+        XCTAssertEqual(lines.map { $0.background?.map(\.text) }, [["(back)"], ["(only bg)"]])
     }
 
     func testWordTimesNeedTheSameRecording() throws {

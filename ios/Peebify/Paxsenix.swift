@@ -10,7 +10,7 @@ enum Paxsenix {
     struct Reply: Decodable {
         struct Part: Decodable {
             let text: String
-            let timestamp: Double?
+            let timestamp, endtime: Double?
             let part: Bool?
         }
         struct Line: Decodable {
@@ -25,15 +25,17 @@ enum Paxsenix {
             guard type == "Syllable" || type == "Line", let content, !content.isEmpty else { return nil }
             let lines = content.compactMap { line -> Lyrics.Line? in
                 guard let start = line.timestamp else { return nil }
-                var words = Self.words(line.text, from: start)
-                var background = Self.words(line.backgroundText ?? [], from: start)
-                if let last = background.indices.last {
-                    background[0].text = "(" + background[0].text
-                    background[last].text += ")"
-                    if let end = words.indices.last { words[end].text += " " }
-                    words += background
+                func sung(_ parts: [Part], until end: Double?) -> Lyrics.Line {
+                    let words = Self.words(parts, from: start)
+                    return Lyrics.Line(time: start / 1000, text: words.map(\.text).joined(), words: type == "Syllable" && !words.isEmpty ? words : nil, end: end.map { $0 / 1000 })
                 }
-                return Lyrics.Line(time: start / 1000, text: words.map(\.text).joined(), words: type == "Syllable" && !words.isEmpty ? words : nil, end: line.endtime.map { $0 / 1000 })
+                var lead = sung(line.text, until: line.endtime)
+                if let parts = line.backgroundText, !parts.isEmpty {
+                    var background = sung(parts, until: parts.last?.endtime)
+                    background.time = background.words?.first?.time ?? background.time
+                    lead.background = [background]
+                }
+                return lead
             }
             return lines.isEmpty ? nil : Lyrics(lines: lines.sorted { $0.time! < $1.time! })
         }
@@ -101,7 +103,7 @@ enum Paxsenix {
 
     static func isSame(_ one: Lyrics, _ other: Lyrics) -> Bool {
         func words(_ lyrics: Lyrics) -> Set<String> {
-            Set(lyrics.lines.flatMap { $0.text.split(separator: " ") }.map { Find.plain(String($0)) }.filter { !$0.isEmpty })
+            Set(lyrics.lines.flatMap { [$0] + ($0.background ?? []) }.flatMap { $0.text.split(separator: " ") }.map { Find.plain(String($0)) }.filter { !$0.isEmpty })
         }
         let (one, other) = (words(one), words(other))
         return !one.isEmpty && Double(one.intersection(other).count) >= Double(min(one.count, other.count)) * 0.5

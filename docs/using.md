@@ -66,7 +66,10 @@ The words light up as they're sung if the lyrics have a time for each word. To a
 
 ```
 [00:03.15]<00:03.15>Hel<00:03.40>lo <00:03.82>world<00:04.50>
+[bg:<00:04.20>hello <00:04.90>world<00:06.10>]
 ```
+
+A `[bg:…]` row holds the background vocals of the line above it. They fade in smaller, on the right, when they're sung, and light up at their own times, even while the next line is sung. The last time says when they end. Without it, Peebify guesses. If Peebify saved a song's lyrics before it could do this and a line ends in brackets, it looks them up again when you open them.
 
 Streamed songs need a server that passes these times on, such as Navidrome 0.63 or later. If Peebify already saved other lyrics for the song, look them up again in the player's menu.
 

@@ -11,10 +11,17 @@ struct Romanizer {
     private let cyrillic: String
 
     @concurrent static func lines(_ lyrics: Lyrics) async -> [Lyrics.Line?] {
-        let song = Romanizer(song: lyrics.lines.map(\.text).joined(separator: "\n"))
-        return lyrics.lines.map { line in
-            song.line(line.text).map { reading in Lyrics.Line(text: reading, words: line.words.map { song.words($0, in: Array(reading)) }) }
-        }
+        let song = Romanizer(song: lyrics.lines.flatMap { [$0] + ($0.background ?? []) }.map(\.text).joined(separator: "\n"))
+        return lyrics.lines.map(song.reading)
+    }
+
+    private func reading(_ line: Lyrics.Line) -> Lyrics.Line? {
+        let own = self.line(line.text).map { reading in Lyrics.Line(text: reading, words: line.words.map { words($0, in: Array(reading)) }) }
+        let background = line.background?.map(reading)
+        guard let background, background.contains(where: { $0 != nil }) else { return own }
+        var result = own ?? Lyrics.Line(text: "")
+        result.background = background.map { $0 ?? Lyrics.Line(text: "") }
+        return result
     }
 
     /// Sounds change where syllables meet, so the reading of the whole line is cut up instead of reading each word.

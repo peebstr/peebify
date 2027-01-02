@@ -12,6 +12,14 @@ extension Lyrics {
 
 private extension Lyrics.Line {
     var readings: (shown: Self, sung: Self) {
+        var (shown, sung) = ownReadings
+        let both = background?.map(\.readings)
+        shown.background = both?.map(\.shown)
+        sung.background = both?.map(\.sung)
+        return (shown, sung)
+    }
+
+    var ownReadings: (shown: Self, sung: Self) {
         let texts = words?.map(\.text) ?? [text]
         let found = texts.map(Self.chosen(in:))
         guard found.contains(where: { !$0.isEmpty }) else { return (self, self) }

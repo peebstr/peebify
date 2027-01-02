@@ -5,7 +5,6 @@ struct LyricsView: View {
 
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Binding var stale: String?
     let lookups: Int
     @State private var phase = Phase.loading
@@ -49,31 +48,38 @@ struct LyricsView: View {
     }
 
     private func list(_ lyrics: Lyrics) -> some View {
-        ScrollViewReader { scroll in
+        let vocals = vocals(lyrics)
+        return ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: lyrics.isSynced ? 18 : 6) {
                     ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { position, line in
                         if let time = line.time {
-                            VStack(spacing: 8) {
-                                if !line.text.isEmpty || line.background == nil {
-                                    Button { lastTouch = .distantPast; player.seek(to: time) } label: {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Group {
-                                                if line.isBreak { BreakDots(line: line, isActive: position == active) } else { SungText(line: line, isActive: position == active) }
+                            let hosts = position == (active ?? 0) && !vocals.isEmpty
+                            if !line.text.isEmpty || line.background == nil || hosts {
+                                VStack(spacing: 8) {
+                                    if !line.text.isEmpty || line.background == nil {
+                                        Button { lastTouch = .distantPast; player.seek(to: time) } label: {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Group {
+                                                    if line.isBreak { BreakDots(line: line, isActive: position == active) } else { SungText(line: line, isActive: position == active) }
+                                                }
+                                                .font(.mono(.title2, .bold))
+                                                reading(readings[safe: position] ?? nil, .body, isActive: position == active)
                                             }
-                                            .font(.mono(.title2, .bold))
-                                            reading(readings[safe: position] ?? nil, .body, isActive: position == active)
+                                                .opacity(position == active ? 1 : 0.35)
+                                                // 18 points beside 22. Scaled, since another font size would wrap the lines anew.
+                                                .scaleEffect(position == active ? 1 : 18 / 22, anchor: .leading)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .contentShape(.rect)
                                         }
-                                            .opacity(position == active ? 1 : 0.35)
-                                            // 18 points beside 22. Scaled, since another font size would wrap the lines anew.
-                                            .scaleEffect(position == active ? 1 : 18 / 22, anchor: .leading)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .contentShape(.rect)
+                                        .accessibilityAddTraits(position == active ? .isSelected : [])
+                                        .accessibilityValue(line.background.map { "Background vocals: " + $0.map(\.text).joined(separator: ", ") } ?? "")
+                                        .id(Self.place(position))
                                     }
-                                    .accessibilityAddTraits(position == active ? .isSelected : [])
-                                }
-                                ForEach(Array((line.background ?? []).enumerated()), id: \.offset) { place, vocals in
-                                    backgroundVocals(vocals, reading: (readings[safe: position] ?? nil)?.background?[safe: place], isActive: vocals.words == nil ? position == active : background.contains(vocals))
+                                    if hosts {
+                                        // Only holds the space. Vocals drawn in the row itself would start over at every new line.
+                                        backgroundVocals(vocals).hidden().anchorPreference(key: VocalsPlace.self, value: .bounds) { $0 }
+                                    }
                                 }
                             }
                         } else {
@@ -85,6 +91,14 @@ struct LyricsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .overlayPreferenceValue(VocalsPlace.self) { place in
+                    if let place {
+                        GeometryReader { list in
+                            backgroundVocals(vocals).frame(width: list[place].width).offset(y: list[place].minY)
+                        }
+                        .transition(.opacity)
+                    }
+                }
                 .padding(.vertical, 40)
                 .animation(.easeInOut(duration: 0.35), value: active)
                 .animation(.easeInOut(duration: 0.35), value: background)
@@ -93,7 +107,7 @@ struct LyricsView: View {
             .onScrollPhaseChange { _, phase in if phase == .interacting { lastTouch = .now } }
             .onChange(of: active, initial: true) {
                 guard let active, Date.now.timeIntervalSince(lastTouch) > 4 else { return }
-                withAnimation(.easeInOut(duration: 0.35)) { scroll.scrollTo(active, anchor: .center) }
+                withAnimation(.easeInOut(duration: 0.35)) { scroll.scrollTo(Self.place(active), anchor: .center) }
             }
         }
         .mask(LinearGradient(stops: [
@@ -102,21 +116,31 @@ struct LyricsView: View {
         ], startPoint: .top, endPoint: .bottom))
     }
 
-    private func backgroundVocals(_ line: Lyrics.Line, reading latin: Lyrics.Line?, isActive: Bool) -> some View {
-        Button { lastTouch = .distantPast; player.seek(to: line.time ?? 0) } label: {
-            VStack(alignment: .trailing, spacing: 2) {
-                SungText(line: line, isActive: isActive).font(.mono(.body, .bold))
-                reading(latin, .footnote, isActive: isActive)
-            }
-            .multilineTextAlignment(.trailing)
-            // VoiceOver skips what can't be seen.
-            .opacity(isActive ? 1 : voiceOver ? 0.35 : 0)
-            .padding(.leading, 48)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .contentShape(.rect)
+    private static func place(_ position: Int) -> String { "line \(position)" }
+
+    private func vocals(_ lyrics: Lyrics) -> [Vocals] {
+        lyrics.lines.enumerated().flatMap { position, line in
+            (line.background ?? []).enumerated().filter { _, vocals in vocals.words == nil ? position == active : background.contains(vocals) }
+                .map { place, vocals in Vocals(id: [position, place], line: vocals, reading: (readings[safe: position] ?? nil)?.background?[safe: place]) }
         }
-        .accessibilityLabel("Background vocals: \(line.text)")
-        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+
+    private func backgroundVocals(_ vocals: [Vocals]) -> some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            ForEach(vocals) { vocals in
+                Button { lastTouch = .distantPast; player.seek(to: vocals.line.time ?? 0) } label: {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        SungText(line: vocals.line, isActive: true).font(.mono(.body, .bold))
+                        reading(vocals.reading, .footnote, isActive: true)
+                    }
+                    .multilineTextAlignment(.trailing)
+                    .contentShape(.rect)
+                }
+                .accessibilityLabel("Background vocals: \(vocals.line.text)")
+            }
+        }
+        .padding(.leading, 48)
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     @ViewBuilder private func reading(_ line: Lyrics.Line?, _ style: Font.TextStyle, isActive: Bool) -> some View {
@@ -164,6 +188,17 @@ struct LyricsView: View {
             await SungText.pause(.milliseconds(150))
         }
     }
+}
+
+private struct Vocals: Identifiable {
+    let id: [Int]
+    let line: Lyrics.Line
+    let reading: Lyrics.Line?
+}
+
+private struct VocalsPlace: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
 private struct BreakDots: View {

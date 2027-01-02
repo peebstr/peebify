@@ -52,7 +52,7 @@ final class Player {
     @ObservationIgnored private var ordered: [Track] = []
     @ObservationIgnored private var observers: Set<AnyCancellable> = []
     /// Where a seek or a restored song is heading. It counts as the current time until the audio gets there.
-    @ObservationIgnored private var target: Double?
+    private var target: Double?
     @ObservationIgnored private var seeks = 0
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var heard = (seconds: 0.0, last: 0.0, since: Date.now, isReported: false)

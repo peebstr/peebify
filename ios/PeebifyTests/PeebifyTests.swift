@@ -490,6 +490,11 @@ final class PeebifyTests: XCTestCase {
         XCTAssertEqual(info[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
         XCTAssertFalse(player.isOn)
         XCTAssertNil(player.source, "queues saved before 0.8.0 have none")
+        let redraws = expectation(description: "the seek bar hears of a seek while paused")
+        withObservationTracking { XCTAssertEqual(player.time, 42) } onChange: { redraws.fulfill() }
+        player.previous()
+        wait(for: [redraws], timeout: 1)
+        XCTAssertEqual(player.time, 0)
     }
 
     @MainActor func testRemembersWhatItPlaysFrom() async throws {
